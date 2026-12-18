@@ -82,12 +82,12 @@ function estimateNodeSize(id: string, label: string, shape: string): { width: nu
     height = width
   }
 */
+
   if (shape === 'diamond') {
-    // テキストが斜辺に干渉しない最小限の余白に調整（従来の +24 から縮小）
-    //const side = Math.max(width * 0.85, height * 1.45) + 12
-    const side = Math.max(width * 0.85, height * 1.45) + 8
+    // テキスト幅と高さからコンパクトなひし形サイズを算出
+    const side = Math.max(metrics.width + 26, metrics.height * 1.6 + 16)
     width = Math.round(side)
-    height = Math.round(side)
+    height = Math.round(side * 0.85) // 縦を少し抑えて横長バランスにすると他のノードと高さが揃いやすい
   }
 
   if (shape === 'circle' || shape === 'doublecircle') {
