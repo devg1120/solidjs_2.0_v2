@@ -28,6 +28,41 @@ export interface Sample {
 export const test3: Sample[] = [
 
   {
+    title: '全機能網羅チェック（コンパクト版）',
+    category: 'Test',
+    description: '全14図形（3段折り返し）、双方向矢印、init間隔指定、linkStyleラベル枠制御の一括確認',
+    source: String.raw`%%{init: {'flowchart': {'nodeSpacing': 40, 'rankSpacing': 34, 'diagramPadding': 20, 'edgeLabelBorder': false}}}%%
+flowchart TD
+    subgraph shapes [1. 全14種類のノード形状]
+        direction LR
+        S1[四角形] --> S2(角丸四角) --> S3{ひし形} --> S4([スタジアム]) --> S5((円形))
+        S6(((二重円))) --> S7[[サブルーチン]] --> S8{{六角形}} --> S9[(円柱DB)] --> S10>旗形]
+        S11[/台形\] --> S12[\逆台形/] --> S13[/平行四辺形1/] --> S14[\平行四辺形2\]
+    end
+
+    subgraph edges [2. エッジ種別・双方向矢印・ラベル枠制御]
+        direction TB
+        E1[開始] -->|実線矢印| E2{分岐判定}
+        E2 -- 枠なしラベル --> E3[処理A]
+        E2 -- 枠あり上書き --> E4[処理B]
+        E3 <-->|双方向実線| E5[連携先1]
+        E4 <-.->|双方向点線| E6[連携先2]
+        E5 <==>|双方向太線| E7[ストレージ]
+        E6 ---|矢印なし| E7
+    end
+
+    shapes --> E1
+    E7 --> EndNode([完了]):::done
+
+    classDef done fill:#10b981,stroke:#059669,color:#ffffff
+    style E2 fill:#fef3c7,stroke:#d97706,color:#92400e
+
+    linkStyle 13 label-border:solid
+    linkStyle 14 stroke:#3b82f6,stroke-width:2px`,
+  },
+
+
+  {
     title: 'TEST3 Mermaid graph TD',
     category: 'Basic',
     description: 'Mermaid basic.',
