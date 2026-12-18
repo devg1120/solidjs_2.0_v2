@@ -1,0 +1,794 @@
+import { createSignal, For, Show, Switch, Match } from 'solid-js';
+
+// 図形データの型定義
+type ShapeType = 'rect' | 'circle' | 'text' | 'line';
+
+interface Shape {
+  id: string;
+  type: ShapeType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fill: string;
+  // テキスト用プロパティ
+  text?: string;
+  fontSize?: number;
+  // 線分（line）用プロパティ（始点は x, y を使用）
+  x2?: number;
+  y2?: number;
+  strokeWidth?: number;
+}
+
+type DragMode = 'move' | 'endpoint1' | 'endpoint2' | null;
+type OrderDirection = 'front' | 'forward' | 'backward' | 'back';
+
+const CANVAS_WIDTH = 600;
+const CANVAS_HEIGHT = 400;
+
+export default function SvgEditor() {
+  const [shapes, setShapes] = createSignal<Shape[]>([
+    { id: '1', type: 'rect', x: 50, y: 50, width: 120, height: 100, fill: '#3b82f6' },
+    { id: '2', type: 'circle', x: 120, y: 90, width: 100, height: 100, fill: '#ef4444' },
+    { id: '3', type: 'text', x: 80, y: 240, width: 0, height: 0, fill: '#111827', text: 'Hello SolidJS!', fontSize: 28 },
+    { id: '4', type: 'line', x: 380, y: 60, x2: 520, y2: 180, width: 0, height: 0, fill: '#0ea5e9', strokeWidth: 4 },
+  ]);
+
+  const [selectedId, setSelectedId] = createSignal<string | null>('1');
+  const [draggingId, setDraggingId] = createSignal<string | null>(null);
+  const [dragMode, setDragMode] = createSignal<DragMode>(null);
+  const [dragOffset, setDragOffset] = createSignal({ x: 0, y: 0 });
+  const [replaceOnImport, setReplaceOnImport] = createSignal(true);
+  const [statusMessage, setStatusMessage] = createSignal<string>('');
+
+  let fileInputRef: HTMLInputElement | undefined;
+
+  const selectedShape = () => shapes().find((s) => s.id === selectedId()) || null;
+  const selectedIndex = () => shapes().findIndex((s) => s.id === selectedId());
+
+  const notify = (msg: string) => {
+    setStatusMessage(msg);
+    setTimeout(() => {
+      setStatusMessage((curr) => (curr === msg ? '' : curr));
+    }, 3500);
+  };
+
+  // 要素の追加
+  const addShape = (type: ShapeType) => {
+    const baseX = 100 + Math.round(Math.random() * 50);
+    const baseY = 100 + Math.round(Math.random() * 50);
+    const id = crypto.randomUUID();
+
+    let newShape: Shape;
+    if (type === 'text') {
+      newShape = {
+        id,
+        type,
+        x: baseX,
+        y: baseY,
+        width: 0,
+        height: 0,
+        fill: '#111827',
+        text: '新規テキスト',
+        fontSize: 24,
+      };
+    } else if (type === 'line') {
+      newShape = {
+        id,
+        type,
+        x: baseX,
+        y: baseY,
+        x2: baseX + 140,
+        y2: baseY + 60,
+        width: 0,
+        height: 0,
+        fill: '#0ea5e9',
+        strokeWidth: 4,
+      };
+    } else {
+      newShape = {
+        id,
+        type,
+        x: baseX,
+        y: baseY,
+        width: 80,
+        height: 80,
+        fill: type === 'rect' ? '#10b981' : '#f59e0b',
+      };
+    }
+
+    setShapes((prev) => [...prev, newShape]);
+    setSelectedId(newShape.id);
+  };
+
+  // プロパティの更新
+  const updateShape = (id: string, updates: Partial<Shape>) => {
+    setShapes((prev) =>
+      prev.map((shape) => (shape.id === id ? { ...shape, ...updates } : shape))
+    );
+  };
+
+  // 重なり順の変更
+  const moveOrder = (direction: OrderDirection) => {
+    const id = selectedId();
+    if (!id) return;
+
+    setShapes((prev) => {
+      const idx = prev.findIndex((s) => s.id === id);
+      if (idx === -1) return prev;
+
+      const next = [...prev];
+      const [target] = next.splice(idx, 1);
+
+      if (direction === 'front') {
+        next.push(target);
+      } else if (direction === 'back') {
+        next.unshift(target);
+      } else if (direction === 'forward') {
+        const newIdx = Math.min(prev.length - 1, idx + 1);
+        next.splice(newIdx, 0, target);
+      } else if (direction === 'backward') {
+        const newIdx = Math.max(0, idx - 1);
+        next.splice(newIdx, 0, target);
+      }
+      return next;
+    });
+  };
+
+  // 削除
+  const deleteSelected = () => {
+    const id = selectedId();
+    if (!id) return;
+    setShapes((prev) => prev.filter((s) => s.id !== id));
+    setSelectedId(null);
+  };
+
+  // ポインター操作（図形・線分本体のドラッグ開始）
+  const handlePointerDown = (e: PointerEvent, shape: Shape) => {
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    setSelectedId(shape.id);
+    setDraggingId(shape.id);
+    setDragMode('move');
+    setDragOffset({
+      x: e.clientX - shape.x,
+      y: e.clientY - shape.y,
+    });
+  };
+
+  // ポインター操作（線分の端点ハンドルドラッグ開始）
+  const handleEndpointDown = (e: PointerEvent, shape: Shape, mode: 'endpoint1' | 'endpoint2') => {
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    setSelectedId(shape.id);
+    setDraggingId(shape.id);
+    setDragMode(mode);
+
+    const targetX = mode === 'endpoint1' ? shape.x : (shape.x2 ?? shape.x + 100);
+    const targetY = mode === 'endpoint1' ? shape.y : (shape.y2 ?? shape.y);
+    setDragOffset({
+      x: e.clientX - targetX,
+      y: e.clientY - targetY,
+    });
+  };
+
+  const handlePointerMove = (e: PointerEvent) => {
+    const id = draggingId();
+    const mode = dragMode();
+    if (!id || !mode) return;
+
+    const target = shapes().find((s) => s.id === id);
+    if (!target) return;
+
+    const offset = dragOffset();
+    const nextX = Math.round(e.clientX - offset.x);
+    const nextY = Math.round(e.clientY - offset.y);
+
+    if (mode === 'move') {
+      const dx = nextX - target.x;
+      const dy = nextY - target.y;
+      if (target.type === 'line') {
+        updateShape(id, {
+          x: nextX,
+          y: nextY,
+          x2: (target.x2 ?? target.x + 100) + dx,
+          y2: (target.y2 ?? target.y) + dy,
+        });
+      } else {
+        updateShape(id, { x: nextX, y: nextY });
+      }
+    } else if (mode === 'endpoint1') {
+      updateShape(id, { x: nextX, y: nextY });
+    } else if (mode === 'endpoint2') {
+      updateShape(id, { x2: nextX, y2: nextY });
+    }
+  };
+
+  const handlePointerUp = () => {
+    setDraggingId(null);
+    setDragMode(null);
+  };
+
+  // XMLエスケープ
+  const escapeXml = (unsafe: string) =>
+    unsafe.replace(/[<>&'"]/g, (c) => {
+      switch (c) {
+        case '<': return '&lt;';
+        case '>': return '&gt;';
+        case '&': return '&amp;';
+        case "'": return '&apos;';
+        case '"': return '&quot;';
+        default: return c;
+      }
+    });
+
+  // SVGソースコードの生成
+  const generateSvgCode = () => {
+    const inner = shapes()
+      .map((s) => {
+        if (s.type === 'rect') {
+          return `  <rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" fill="${s.fill}" />`;
+        }
+        if (s.type === 'circle') {
+          const r = s.width / 2;
+          return `  <circle cx="${s.x + r}" cy="${s.y + r}" r="${r}" fill="${s.fill}" />`;
+        }
+        if (s.type === 'line') {
+          const x2 = s.x2 ?? s.x + 100;
+          const y2 = s.y2 ?? s.y;
+          const sw = s.strokeWidth ?? 4;
+          return `  <line x1="${s.x}" y1="${s.y}" x2="${x2}" y2="${y2}" stroke="${s.fill}" stroke-width="${sw}" stroke-linecap="round" />`;
+        }
+        return `  <text x="${s.x}" y="${s.y}" fill="${s.fill}" font-size="${s.fontSize || 24}" font-family="sans-serif" dominant-baseline="hanging">${escapeXml(s.text || '')}</text>`;
+      })
+      .join('\n');
+    return `<svg width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" xmlns="http://www.w3.org/2000/svg">\n${inner}\n</svg>`;
+  };
+
+  // ブラウザでファイルをダウンロードする共通ヘルパー
+  const triggerDownload = (content: string, filename: string, mimeType: string) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  // SVGファイルとして保存
+  const exportSvgFile = () => {
+    triggerDownload(generateSvgCode(), 'drawing.svg', 'image/svg+xml;charset=utf-8');
+    notify('drawing.svg を保存しました');
+  };
+
+  // プロジェクト（JSON）として保存
+  const exportJsonFile = () => {
+    const payload = JSON.stringify(
+      {
+        version: 1,
+        width: CANVAS_WIDTH,
+        height: CANVAS_HEIGHT,
+        shapes: shapes(),
+      },
+      null,
+      2
+    );
+    triggerDownload(payload, 'drawing-project.json', 'application/json;charset=utf-8');
+    notify('drawing-project.json を保存しました');
+  };
+
+  // SVG文字列を Shape 配列へ変換
+  const parseSvgToShapes = (svgText: string): Shape[] => {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(svgText, 'image/svg+xml');
+    if (doc.querySelector('parsererror')) {
+      throw new Error('SVGファイルの解析に失敗しました');
+    }
+
+    const svgEl = doc.querySelector('svg');
+    if (!svgEl) {
+      throw new Error('<svg> 要素が見つかりません');
+    }
+
+    const parsed: Shape[] = [];
+    const num = (el: Element, attr: string, fallback = 0) => {
+      const raw = el.getAttribute(attr);
+      if (!raw) return fallback;
+      const n = parseFloat(raw);
+      return Number.isFinite(n) ? n : fallback;
+    };
+
+    // 描画順を維持するため子要素を走査
+    const walk = (parent: Element) => {
+      for (const child of Array.from(parent.children)) {
+        const tag = child.tagName.toLowerCase();
+        const id = crypto.randomUUID();
+
+        if (tag === 'rect') {
+          const x = num(child, 'x', 0);
+          const y = num(child, 'y', 0);
+          const width = Math.max(10, num(child, 'width', 80));
+          const height = Math.max(10, num(child, 'height', 80));
+          const fill = child.getAttribute('fill') || '#3b82f6';
+          parsed.push({ id, type: 'rect', x, y, width, height, fill });
+        } else if (tag === 'circle') {
+          const cx = num(child, 'cx', 100);
+          const cy = num(child, 'cy', 100);
+          const r = Math.max(5, num(child, 'r', 40));
+          const fill = child.getAttribute('fill') || '#ef4444';
+          parsed.push({
+            id,
+            type: 'circle',
+            x: cx - r,
+            y: cy - r,
+            width: r * 2,
+            height: r * 2,
+            fill,
+          });
+        } else if (tag === 'line') {
+          const x = num(child, 'x1', 0);
+          const y = num(child, 'y1', 0);
+          const x2 = num(child, 'x2', x + 100);
+          const y2 = num(child, 'y2', y);
+          const strokeWidth = Math.max(1, num(child, 'stroke-width', 4));
+          const fill = child.getAttribute('stroke') || '#0ea5e9';
+          parsed.push({
+            id,
+            type: 'line',
+            x,
+            y,
+            x2,
+            y2,
+            width: 0,
+            height: 0,
+            fill,
+            strokeWidth,
+          });
+        } else if (tag === 'text') {
+          const x = num(child, 'x', 50);
+          const y = num(child, 'y', 50);
+          const fontSize = Math.max(8, num(child, 'font-size', 24));
+          const fill = child.getAttribute('fill') || '#111827';
+          const text = child.textContent || '';
+          parsed.push({
+            id,
+            type: 'text',
+            x,
+            y,
+            width: 0,
+            height: 0,
+            fill,
+            text,
+            fontSize,
+          });
+        } else if (tag === 'g') {
+          walk(child);
+        }
+      }
+    };
+
+    walk(svgEl);
+    return parsed;
+  };
+
+  // JSON文字列を検証して Shape 配列へ変換
+  const parseJsonToShapes = (jsonText: string): Shape[] => {
+    const data = JSON.parse(jsonText);
+    const rawShapes = Array.isArray(data) ? data : data?.shapes;
+    if (!Array.isArray(rawShapes)) {
+      throw new Error('有効なプロジェクトJSONではありません');
+    }
+
+    return rawShapes
+      .filter((item: any) => item && ['rect', 'circle', 'text', 'line'].includes(item.type))
+      .map((item: any) => ({
+        id: crypto.randomUUID(),
+        type: item.type as ShapeType,
+        x: Number(item.x) || 0,
+        y: Number(item.y) || 0,
+        width: Number(item.width) || 80,
+        height: Number(item.height) || 80,
+        fill: typeof item.fill === 'string' ? item.fill : '#3b82f6',
+        text: typeof item.text === 'string' ? item.text : undefined,
+        fontSize: item.fontSize !== undefined ? Number(item.fontSize) || 24 : undefined,
+        x2: item.x2 !== undefined ? Number(item.x2) : undefined,
+        y2: item.y2 !== undefined ? Number(item.y2) : undefined,
+        strokeWidth: item.strokeWidth !== undefined ? Number(item.strokeWidth) || 4 : undefined,
+      }));
+  };
+
+  // 外部ファイルの読み込み処理
+  const handleFileChange = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const lowerName = file.name.toLowerCase();
+      let imported: Shape[] = [];
+
+      if (lowerName.endsWith('.json') || file.type === 'application/json') {
+        imported = parseJsonToShapes(text);
+      } else if (lowerName.endsWith('.svg') || file.type.includes('svg')) {
+        imported = parseSvgToShapes(text);
+      } else {
+        // 拡張子不明時は SVG -> JSON の順で試行
+        try {
+          imported = parseSvgToShapes(text);
+        } catch {
+          imported = parseJsonToShapes(text);
+        }
+      }
+
+      if (imported.length === 0) {
+        notify('読み込める図形要素が見つかりませんでした');
+        return;
+      }
+
+      if (replaceOnImport()) {
+        setShapes(imported);
+      } else {
+        setShapes((prev) => [...prev, ...imported]);
+      }
+      setSelectedId(imported[imported.length - 1].id);
+      notify(`${file.name} から ${imported.length} 件の要素を読み込みました`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'ファイルの読み込みに失敗しました';
+      notify(`エラー: ${message}`);
+    } finally {
+      // 同じファイルを再選択できるようリセット
+      input.value = '';
+    }
+  };
+
+  // 端にあるかどうかの判定
+  const isAtBack = () => selectedIndex() <= 0;
+  const isAtFront = () => {
+    const idx = selectedIndex();
+    return idx === -1 || idx >= shapes().length - 1;
+  };
+
+  return (
+    <div style={{ display: 'flex', gap: '20px', 'font-family': 'sans-serif', padding: '20px' }}>
+      {/* 左側：ツールバー＆キャンバス */}
+      <div>
+        {/* 要素追加・削除ツールバー */}
+        <div style={{ 'margin-bottom': '8px', display: 'flex', gap: '8px', 'flex-wrap': 'wrap' }}>
+          <button onClick={() => addShape('rect')}>＋ 四角形</button>
+          <button onClick={() => addShape('circle')}>＋ 円</button>
+          <button onClick={() => addShape('line')}>＋ 線分</button>
+          <button onClick={() => addShape('text')}>＋ テキスト</button>
+          <button onClick={deleteSelected} disabled={!selectedId()} style={{ 'margin-left': 'auto' }}>
+            選択を削除
+          </button>
+        </div>
+
+        {/* 重なり順ツールバー */}
+        <div style={{ 'margin-bottom': '8px', display: 'flex', gap: '6px', 'align-items': 'center', 'font-size': '13px' }}>
+          <span>重なり順:</span>
+          <button onClick={() => moveOrder('front')} disabled={isAtFront()}>
+            最前面へ
+          </button>
+          <button onClick={() => moveOrder('forward')} disabled={isAtFront()}>
+            前面へ
+          </button>
+          <button onClick={() => moveOrder('backward')} disabled={isAtBack()}>
+            背面へ
+          </button>
+          <button onClick={() => moveOrder('back')} disabled={isAtBack()}>
+            最背面へ
+          </button>
+        </div>
+
+        {/* ファイル保存・読み込みツールバー */}
+        <div
+          style={{
+            'margin-bottom': '10px',
+            display: 'flex',
+            gap: '8px',
+            'align-items': 'center',
+            'flex-wrap': 'wrap',
+            'font-size': '13px',
+            padding: '6px 8px',
+            'background-color': '#f3f4f6',
+            'border-radius': '4px',
+          }}
+        >
+          <button onClick={exportSvgFile}>SVG保存</button>
+          <button onClick={exportJsonFile}>JSON保存</button>
+          <button onClick={() => fileInputRef?.click()}>ファイル読込 (.svg / .json)</button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".svg,.json,image/svg+xml,application/json"
+            style={{ display: 'none' }}
+            onChange={handleFileChange}
+          />
+          <label style={{ display: 'inline-flex', 'align-items': 'center', gap: '4px', 'margin-left': 'auto' }}>
+            <input
+              type="checkbox"
+              checked={replaceOnImport()}
+              onChange={(e) => setReplaceOnImport(e.currentTarget.checked)}
+            />
+            読込時に上書き置換
+          </label>
+        </div>
+
+        <Show when={statusMessage()}>
+          <div style={{ 'margin-bottom': '8px', 'font-size': '12px', color: '#1d4ed8' }}>
+            {statusMessage()}
+          </div>
+        </Show>
+
+        {/* SVGキャンバス */}
+        <svg
+          width={CANVAS_WIDTH}
+          height={CANVAS_HEIGHT}
+          style={{
+            border: '1px solid #ccc',
+            'background-color': '#f9fafb',
+            'touch-action': 'none',
+          }}
+          onPointerDown={() => setSelectedId(null)}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+        >
+          <For each={shapes()}>
+            {(shape) => {
+              const isSelected = () => selectedId() === shape.id;
+
+              return (
+                <Switch>
+                  {/* 四角形 */}
+                  <Match when={shape.type === 'rect'}>
+                    <rect
+                      x={shape.x}
+                      y={shape.y}
+                      width={shape.width}
+                      height={shape.height}
+                      fill={shape.fill}
+                      stroke={isSelected() ? '#000' : 'none'}
+                      stroke-width={isSelected() ? 2 : 0}
+                      style={{ cursor: 'grab' }}
+                      onPointerDown={(e) => handlePointerDown(e, shape)}
+                    />
+                  </Match>
+
+                  {/* 円 */}
+                  <Match when={shape.type === 'circle'}>
+                    <circle
+                      cx={shape.x + shape.width / 2}
+                      cy={shape.y + shape.height / 2}
+                      r={shape.width / 2}
+                      fill={shape.fill}
+                      stroke={isSelected() ? '#000' : 'none'}
+                      stroke-width={isSelected() ? 2 : 0}
+                      style={{ cursor: 'grab' }}
+                      onPointerDown={(e) => handlePointerDown(e, shape)}
+                    />
+                  </Match>
+
+                  {/* 線分（LINEセグメント） */}
+                  <Match when={shape.type === 'line'}>
+                    {(() => {
+                      const x2 = () => shape.x2 ?? shape.x + 100;
+                      const y2 = () => shape.y2 ?? shape.y;
+                      const sw = () => shape.strokeWidth ?? 4;
+
+                      return (
+                        <g>
+                          <line
+                            x1={shape.x}
+                            y1={shape.y}
+                            x2={x2()}
+                            y2={y2()}
+                            stroke="transparent"
+                            stroke-width={Math.max(14, sw() + 10)}
+                            stroke-linecap="round"
+                            style={{ cursor: 'grab' }}
+                            onPointerDown={(e) => handlePointerDown(e, shape)}
+                          />
+                          <line
+                            x1={shape.x}
+                            y1={shape.y}
+                            x2={x2()}
+                            y2={y2()}
+                            stroke={shape.fill}
+                            stroke-width={sw()}
+                            stroke-linecap="round"
+                            style={{ 'pointer-events': 'none' }}
+                          />
+                          <Show when={isSelected()}>
+                            <circle
+                              cx={shape.x}
+                              cy={shape.y}
+                              r={6}
+                              fill="#ffffff"
+                              stroke="#2563eb"
+                              stroke-width={2}
+                              style={{ cursor: 'move' }}
+                              onPointerDown={(e) => handleEndpointDown(e, shape, 'endpoint1')}
+                            />
+                            <circle
+                              cx={x2()}
+                              cy={y2()}
+                              r={6}
+                              fill="#ffffff"
+                              stroke="#2563eb"
+                              stroke-width={2}
+                              style={{ cursor: 'move' }}
+                              onPointerDown={(e) => handleEndpointDown(e, shape, 'endpoint2')}
+                            />
+                          </Show>
+                        </g>
+                      );
+                    })()}
+                  </Match>
+
+                  {/* テキスト */}
+                  <Match when={shape.type === 'text'}>
+                    <text
+                      x={shape.x}
+                      y={shape.y}
+                      fill={shape.fill}
+                      font-size={shape.fontSize || 24}
+                      dominant-baseline="hanging"
+                      style={{
+                        cursor: 'grab',
+                        'user-select': 'none',
+                        'text-decoration': isSelected() ? 'underline dashed #3b82f6' : 'none',
+                      }}
+                      onPointerDown={(e) => handlePointerDown(e, shape)}
+                    >
+                      {shape.text}
+                    </text>
+                  </Match>
+                </Switch>
+              );
+            }}
+          </For>
+        </svg>
+      </div>
+
+      {/* 右側：プロパティ編集＆コード出力 */}
+      <div style={{ width: '300px' }}>
+        <h3>プロパティ</h3>
+        <Show
+          when={selectedShape()}
+          fallback={<p style={{ color: '#666' }}>要素を選択してください</p>}
+        >
+          {(shape) => (
+            <div style={{ display: 'flex', 'flex-direction': 'column', gap: '12px' }}>
+              <div style={{ 'font-size': '13px', color: '#374151', 'background-color': '#f3f4f6', padding: '6px 8px', 'border-radius': '4px' }}>
+                重なり順: <strong>{selectedIndex() + 1}</strong> / {shapes().length} （大きいほど前面）
+              </div>
+
+              <label>
+                {shape().type === 'line' ? '線の色 (Stroke): ' : '色 (Fill): '}
+                <input
+                  type="color"
+                  value={shape().fill}
+                  onInput={(e) => updateShape(shape().id, { fill: e.currentTarget.value })}
+                />
+              </label>
+
+              <Switch>
+                <Match when={shape().type === 'line'}>
+                  <label>
+                    線の太さ (px):{' '}
+                    <input
+                      type="number"
+                      min="1"
+                      max="50"
+                      value={shape().strokeWidth ?? 4}
+                      onInput={(e) =>
+                        updateShape(shape().id, {
+                          strokeWidth: Math.max(1, Number(e.currentTarget.value) || 1),
+                        })
+                      }
+                    />
+                  </label>
+                  <div style={{ display: 'grid', 'grid-template-columns': '1fr 1fr', gap: '8px', 'font-size': '13px' }}>
+                    <label>
+                      始点 X:
+                      <input
+                        type="number"
+                        style={{ width: '100%' }}
+                        value={shape().x}
+                        onInput={(e) => updateShape(shape().id, { x: Number(e.currentTarget.value) || 0 })}
+                      />
+                    </label>
+                    <label>
+                      始点 Y:
+                      <input
+                        type="number"
+                        style={{ width: '100%' }}
+                        value={shape().y}
+                        onInput={(e) => updateShape(shape().id, { y: Number(e.currentTarget.value) || 0 })}
+                      />
+                    </label>
+                    <label>
+                      終点 X2:
+                      <input
+                        type="number"
+                        style={{ width: '100%' }}
+                        value={shape().x2 ?? shape().x + 100}
+                        onInput={(e) => updateShape(shape().id, { x2: Number(e.currentTarget.value) || 0 })}
+                      />
+                    </label>
+                    <label>
+                      終点 Y2:
+                      <input
+                        type="number"
+                        style={{ width: '100%' }}
+                        value={shape().y2 ?? shape().y}
+                        onInput={(e) => updateShape(shape().id, { y2: Number(e.currentTarget.value) || 0 })}
+                      />
+                    </label>
+                  </div>
+                </Match>
+
+                <Match when={shape().type === 'text'}>
+                  <label style={{ display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
+                    テキスト内容:
+                    <input
+                      type="text"
+                      value={shape().text || ''}
+                      onInput={(e) => updateShape(shape().id, { text: e.currentTarget.value })}
+                    />
+                  </label>
+
+                  <label>
+                    フォントサイズ (px):{' '}
+                    <input
+                      type="number"
+                      min="8"
+                      max="200"
+                      value={shape().fontSize || 24}
+                      onInput={(e) =>
+                        updateShape(shape().id, { fontSize: Number(e.currentTarget.value) || 12 })
+                      }
+                    />
+                  </label>
+                </Match>
+
+                <Match when={shape().type === 'rect' || shape().type === 'circle'}>
+                  <label>
+                    サイズ:{' '}
+                    <input
+                      type="number"
+                      value={shape().width}
+                      onInput={(e) => {
+                        const val = Number(e.currentTarget.value) || 10;
+                        updateShape(shape().id, { width: val, height: val });
+                      }}
+                    />
+                  </label>
+                </Match>
+              </Switch>
+
+              <Show when={shape().type !== 'line'}>
+                <div style={{ 'font-size': '13px', color: '#555' }}>
+                  座標: X={shape().x}, Y={shape().y}
+                </div>
+              </Show>
+            </div>
+          )}
+        </Show>
+
+        <h3 style={{ 'margin-top': '24px' }}>SVGコード出力</h3>
+        <textarea
+          readOnly
+          value={generateSvgCode()}
+          rows={10}
+          style={{ width: '100%', 'font-family': 'monospace', 'font-size': '12px' }}
+        />
+      </div>
+    </div>
+  );
+}
+

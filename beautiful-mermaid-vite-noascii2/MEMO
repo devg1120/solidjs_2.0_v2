@@ -1,0 +1,18 @@
+
+# エッジラベル制御
+
+FLOWCHART
+graph TD
+    A[開始] --> B[処理]
+    B --> C{判断}
+    C -- はい --> D[処理1]
+    C -- いいえ --> E[処理2]
+    D --> F[終了]
+    E --> F
+
+    %% 全エッジのラベル枠を消す（デフォルト変更）
+    linkStyle default label-border:none
+
+    %% 特定のエッジ（例: 2番目「はい」）だけ枠ありに戻す
+    linkStyle 2 label-border:solid
+

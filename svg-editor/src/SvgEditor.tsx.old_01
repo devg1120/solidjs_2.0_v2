@@ -1,0 +1,286 @@
+import { createSignal, For, Show, Switch, Match } from 'solid-js';
+
+// 図形データの型定義（text を追加）
+type ShapeType = 'rect' | 'circle' | 'text';
+
+interface Shape {
+  id: string;
+  type: ShapeType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fill: string;
+  // テキスト用プロパティ
+  text?: string;
+  fontSize?: number;
+}
+
+export default function SvgEditor() {
+  const [shapes, setShapes] = createSignal<Shape[]>([
+    { id: '1', type: 'rect', x: 50, y: 50, width: 100, height: 80, fill: '#3b82f6' },
+    { id: '2', type: 'circle', x: 250, y: 120, width: 80, height: 80, fill: '#ef4444' },
+    { id: '3', type: 'text', x: 80, y: 220, width: 0, height: 0, fill: '#111827', text: 'Hello SolidJS!', fontSize: 28 },
+  ]);
+  const [selectedId, setSelectedId] = createSignal<string | null>('3');
+  const [draggingId, setDraggingId] = createSignal<string | null>(null);
+  const [dragOffset, setDragOffset] = createSignal({ x: 0, y: 0 });
+
+  const selectedShape = () => shapes().find((s) => s.id === selectedId()) || null;
+
+  // 図形・テキストの追加
+  const addShape = (type: ShapeType) => {
+    const base = {
+      id: crypto.randomUUID(),
+      type,
+      x: 100 + Math.round(Math.random() * 50),
+      y: 100 + Math.round(Math.random() * 50),
+      width: 80,
+      height: 80,
+    };
+
+    const newShape: Shape =
+      type === 'text'
+        ? { ...base, fill: '#111827', text: '新規テキスト', fontSize: 24 }
+        : { ...base, fill: type === 'rect' ? '#10b981' : '#f59e0b' };
+
+    setShapes((prev) => [...prev, newShape]);
+    setSelectedId(newShape.id);
+  };
+
+  // プロパティの更新
+  const updateShape = (id: string, updates: Partial<Shape>) => {
+    setShapes((prev) =>
+      prev.map((shape) => (shape.id === id ? { ...shape, ...updates } : shape))
+    );
+  };
+
+  // 削除
+  const deleteSelected = () => {
+    const id = selectedId();
+    if (!id) return;
+    setShapes((prev) => prev.filter((s) => s.id !== id));
+    setSelectedId(null);
+  };
+
+  // ポインター操作（ドラッグ）
+  const handlePointerDown = (e: PointerEvent, shape: Shape) => {
+    e.stopPropagation();
+    (e.target as Element).setPointerCapture(e.pointerId);
+    setSelectedId(shape.id);
+    setDraggingId(shape.id);
+    setDragOffset({
+      x: e.clientX - shape.x,
+      y: e.clientY - shape.y,
+    });
+  };
+
+  const handlePointerMove = (e: PointerEvent) => {
+    const id = draggingId();
+    if (!id) return;
+    const offset = dragOffset();
+    updateShape(id, {
+      x: Math.round(e.clientX - offset.x),
+      y: Math.round(e.clientY - offset.y),
+    });
+  };
+
+  const handlePointerUp = () => {
+    setDraggingId(null);
+  };
+
+  // XMLエスケープ（テキスト出力用）
+  const escapeXml = (unsafe: string) =>
+    unsafe.replace(/[<>&'"]/g, (c) => {
+      switch (c) {
+        case '<': return '&lt;';
+        case '>': return '&gt;';
+        case '&': return '&amp;';
+        case "'": return '&apos;';
+        case '"': return '&quot;';
+        default: return c;
+      }
+    });
+
+  // SVGソースコードの生成
+  const generateSvgCode = () => {
+    const inner = shapes()
+      .map((s) => {
+        if (s.type === 'rect') {
+          return `  <rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" fill="${s.fill}" />`;
+        }
+        if (s.type === 'circle') {
+          const r = s.width / 2;
+          return `  <circle cx="${s.x + r}" cy="${s.y + r}" r="${r}" fill="${s.fill}" />`;
+        }
+        // text の場合
+        return `  <text x="${s.x}" y="${s.y}" fill="${s.fill}" font-size="${s.fontSize || 24}" font-family="sans-serif" dominant-baseline="hanging">${escapeXml(s.text || '')}</text>`;
+      })
+      .join('\n');
+    return `<svg width="600" height="400" xmlns="http://www.w3.org/2000/svg">\n${inner}\n</svg>`;
+  };
+
+  return (
+    <div style={{ display: 'flex', gap: '20px', 'font-family': 'sans-serif', padding: '20px' }}>
+      {/* 左側：ツールバー＆キャンバス */}
+      <div>
+        <div style={{ 'margin-bottom': '10px', display: 'flex', gap: '8px' }}>
+          <button onClick={() => addShape('rect')}>＋ 四角形</button>
+          <button onClick={() => addShape('circle')}>＋ 円</button>
+          <button onClick={() => addShape('text')}>＋ テキスト</button>
+          <button onClick={deleteSelected} disabled={!selectedId()}>
+            選択を削除
+          </button>
+        </div>
+
+        {/* SVGキャンバス */}
+        <svg
+          width="600"
+          height="400"
+          style={{
+            border: '1px solid #ccc',
+            'background-color': '#f9fafb',
+            'touch-action': 'none',
+          }}
+          onPointerDown={() => setSelectedId(null)}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+        >
+          <For each={shapes()}>
+            {(shape) => {
+              const isSelected = () => selectedId() === shape.id;
+
+              return (
+                <Switch>
+                  {/* 四角形 */}
+                  <Match when={shape.type === 'rect'}>
+                    <rect
+                      x={shape.x}
+                      y={shape.y}
+                      width={shape.width}
+                      height={shape.height}
+                      fill={shape.fill}
+                      stroke={isSelected() ? '#000' : 'none'}
+                      stroke-width={isSelected() ? 2 : 0}
+                      style={{ cursor: 'grab' }}
+                      onPointerDown={(e) => handlePointerDown(e, shape)}
+                    />
+                  </Match>
+
+                  {/* 円 */}
+                  <Match when={shape.type === 'circle'}>
+                    <circle
+                      cx={shape.x + shape.width / 2}
+                      cy={shape.y + shape.height / 2}
+                      r={shape.width / 2}
+                      fill={shape.fill}
+                      stroke={isSelected() ? '#000' : 'none'}
+                      stroke-width={isSelected() ? 2 : 0}
+                      style={{ cursor: 'grab' }}
+                      onPointerDown={(e) => handlePointerDown(e, shape)}
+                    />
+                  </Match>
+
+                  {/* テキスト */}
+                  <Match when={shape.type === 'text'}>
+                    <text
+                      x={shape.x}
+                      y={shape.y}
+                      fill={shape.fill}
+                      font-size={shape.fontSize || 24}
+                      dominant-baseline="hanging"
+                      style={{
+                        cursor: 'grab',
+                        'user-select': 'none', // ドラッグ中の文字選択を防止
+                        'text-decoration': isSelected() ? 'underline dashed #3b82f6' : 'none',
+                      }}
+                      onPointerDown={(e) => handlePointerDown(e, shape)}
+                    >
+                      {shape.text}
+                    </text>
+                  </Match>
+                </Switch>
+              );
+            }}
+          </For>
+        </svg>
+      </div>
+
+      {/* 右側：プロパティ編集＆コード出力 */}
+      <div style={{ width: '300px' }}>
+        <h3>プロパティ</h3>
+        <Show
+          when={selectedShape()}
+          fallback={<p style={{ color: '#666' }}>要素を選択してください</p>}
+        >
+          {(shape) => (
+            <div style={{ display: 'flex', 'flex-direction': 'column', gap: '12px' }}>
+              {/* 共通：色変更 */}
+              <label>
+                色 (Fill):{' '}
+                <input
+                  type="color"
+                  value={shape().fill}
+                  onInput={(e) => updateShape(shape().id, { fill: e.currentTarget.value })}
+                />
+              </label>
+
+              {/* テキスト専用プロパティ */}
+              <Show
+                when={shape().type === 'text'}
+                fallback={
+                  /* 図形（四角・円）専用プロパティ */
+                  <label>
+                    サイズ:{' '}
+                    <input
+                      type="number"
+                      value={shape().width}
+                      onInput={(e) => {
+                        const val = Number(e.currentTarget.value) || 10;
+                        updateShape(shape().id, { width: val, height: val });
+                      }}
+                    />
+                  </label>
+                }
+              >
+                <label style={{ display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
+                  テキスト内容:
+                  <input
+                    type="text"
+                    value={shape().text || ''}
+                    onInput={(e) => updateShape(shape().id, { text: e.currentTarget.value })}
+                  />
+                </label>
+
+                <label>
+                  フォントサイズ (px):{' '}
+                  <input
+                    type="number"
+                    min="8"
+                    max="200"
+                    value={shape().fontSize || 24}
+                    onInput={(e) =>
+                      updateShape(shape().id, { fontSize: Number(e.currentTarget.value) || 12 })
+                    }
+                  />
+                </label>
+              </Show>
+
+              <div style={{ 'font-size': '13px', color: '#555' }}>
+                座標: X={shape().x}, Y={shape().y}
+              </div>
+            </div>
+          )}
+        </Show>
+
+        <h3 style={{ 'margin-top': '24px' }}>SVGコード出力</h3>
+        <textarea
+          readOnly
+          value={generateSvgCode()}
+          rows={10}
+          style={{ width: '100%', 'font-family': 'monospace', 'font-size': '12px' }}
+        />
+      </div>
+    </div>
+  );
+}

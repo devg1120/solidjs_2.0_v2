@@ -1,0 +1,25 @@
+
+types.ts、
+constants.ts、
+geometry.ts
+
+----------------------------------------------------
+
+presets.ts、
+styles.ts、
+serializer.ts
+
+-----------------------------------------------------
+
+
+components/ToolbarHeader.tsx、
+components/SubToolbar.tsx、
+components/SvgCodeModal.tsx、
+components/InspectorPanel.tsx
+
+-----------------------------------------------------
+components/CanvasStage.tsx 
+SvgEditor.ts
+
+
+# 12 files

@@ -1,0 +1,71 @@
+{
+  "version": 4,
+  "width": 600,
+  "height": 400,
+  "backgroundColor": "#f9fafb",
+  "shapes": [
+    {
+      "id": "6256549b-d7e4-47c5-8177-0a3deb3bf3c3",
+      "type": "rect",
+      "x": 60,
+      "y": 60,
+      "width": 140,
+      "height": 80,
+      "fill": "#3b82f6"
+    },
+    {
+      "id": "a5cd379e-d88f-42b4-a4a1-29be084f7490",
+      "type": "ellipse",
+      "x": 280,
+      "y": 260,
+      "width": 140,
+      "height": 80,
+      "fill": "#ef4444"
+    },
+    {
+      "id": "38b4ae23-0cb7-42dd-9005-6056b9c92f76",
+      "type": "diamond",
+      "x": 380,
+      "y": 220,
+      "width": 120,
+      "height": 90,
+      "fill": "#8b5cf6"
+    },
+    {
+      "id": "637a4122-68b3-488c-8122-e295e70180c3",
+      "type": "text",
+      "x": 80,
+      "y": 240,
+      "width": 0,
+      "height": 0,
+      "fill": "#111827",
+      "text": "Hello SolidJS!",
+      "fontSize": 28
+    },
+    {
+      "id": "3f016f4e-6bb4-42d6-89fc-4d7ddf03eec4",
+      "type": "line",
+      "x": 420,
+      "y": 50,
+      "x2": 550,
+      "y2": 140,
+      "width": 0,
+      "height": 0,
+      "fill": "#0ea5e9",
+      "strokeWidth": 4
+    }
+  ],
+  "connectors": [
+    {
+      "id": "4df44b64-43c2-48c1-b05f-737a44759afa",
+      "fromId": "6256549b-d7e4-47c5-8177-0a3deb3bf3c3",
+      "toId": "a5cd379e-d88f-42b4-a4a1-29be084f7490",
+      "lineType": "orthogonal",
+      "anchorMode": "edge",
+      "startEdgeEndType": "triangle",
+      "endEdgeEndType": "triangle",
+      "stroke": "#374151",
+      "strokeWidth": 2
+    }
+  ]
+}

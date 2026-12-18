@@ -1,0 +1,56 @@
+import { createSignal } from "solid-js";
+import { SplitPanel2 } from "./SplitPanel2";
+
+export function IdeLayout() {
+  // エディタとターミナルの分割方向を動的に切り替える例
+  const [editorDir, setEditorDir] = createSignal<"horizontal" | "vertical">("vertical");
+
+  return (
+    <div style={{ width: "100vw", height: "100vh", display: "flex", "flex-direction": "column" }}>
+      {/* 上部ツールバー */}
+      <header style={{ padding: "8px 16px", background: "#0f172a", color: "white", display: "flex", gap: "12px", "align-items": "center" }}>
+        <span>SolidJS 2.0 IDE</span>
+        <button
+          onClick={() => setEditorDir((d) => (d === "vertical" ? "horizontal" : "vertical"))}
+          style={{ padding: "4px 10px", cursor: "pointer" }}
+        >
+          分割方向を切り替え（現在: {editorDir()}）
+        </button>
+      </header>
+
+      {/* メイン分割エリア（残りの高さをすべて使う） */}
+      <div style={{ flex: 1, overflow: "hidden" }}>
+        <SplitPanel2
+          direction="horizontal"
+          initialPercent={20}
+          minPercent={10}
+          maxPercent={40}
+          first={
+            <aside style={{ padding: "16px", background: "#1e293b", color: "white", height: "100%", "box-sizing": "border-box" }}>
+              エクスプローラー
+            </aside>
+          }
+          second={
+            <SplitPanel2
+              direction={editorDir()}
+              initialPercent={70}
+              minPercent={20}
+              maxPercent={85}
+              first={
+                <main style={{ padding: "16px", height: "100%", "box-sizing": "border-box" }}>
+                  コードエディタ領域
+                </main>
+              }
+              second={
+                <section style={{ padding: "16px", background: "#18181b", color: "#4ade80", height: "100%", "box-sizing": "border-box", "font-family": "monospace" }}>
+                  $ npm run dev<br />
+                  &gt; Solid 2.0 server running...
+                </section>
+              }
+            />
+          }
+        />
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,319 @@
+import { createSignal, createMemo, createEffect, For } from "solid-js";
+
+
+type Coord = { row: number; col: number };
+
+// 数値座標 -> セルID (例: {row: 0, col: 0} -> "A1")
+const toCellId = ({ row, col }: Coord) =>
+  `${String.fromCharCode(65 + col)}${row + 1}`;
+
+export function Spreadsheet() {
+  const ROWS = 40;
+  const COLS = 20;
+
+  // グリッドコンテナの参照（フォーカス復帰用）
+  let gridContainerRef!: HTMLDivElement;
+
+
+  const cellRefs = new Map<string, HTMLTableCellElement>();
+/*
+  // 選択セルが変わったら画面内にスクロール追従
+  createEffect(
+    () => toCellId(activeCoord()),
+    (id) => {
+      cellRefs.get(id)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  );
+*/
+  // 1. セルデータと計算エンジン
+  const rawCells = new Map<string, ReturnType<typeof createSignal<string>>>();
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      rawCells.set(toCellId({ row: r, col: c }), createSignal(""));
+    }
+  }
+
+  const computedCells = new Map<string, () => string | number>();
+  const evaluateFormula = (expr: string): string | number => {
+    if (!expr.startsWith("=")) {
+      const num = Number(expr);
+      return expr !== "" && !isNaN(num) ? num : expr;
+    }
+    try {
+      const parsed = expr.slice(1).replace(/\b([A-Z]+[0-9]+)\b/g, (_, ref) => {
+        const val = computedCells.get(ref)?.();
+        return typeof val === "number" ? String(val) : `"${val ?? ""}"`;
+      });
+      return new Function(`return (${parsed})`)();
+    } catch {
+      return "#ERROR!";
+    }
+  };
+
+  for (const [id, [getRaw]] of rawCells.entries()) {
+    computedCells.set(
+      id,
+      createMemo(() => evaluateFormula(getRaw()))
+    );
+  }
+
+  // 2. 選択座標と編集状態の管理
+  const [activeCoord, setActiveCoord] = createSignal<Coord>({ row: 0, col: 0 });
+  const [isEditing, setIsEditing] = createSignal(false);
+  const [editBackup, setEditBackup] = createSignal(""); // Escapeキャンセル用
+
+  const activeId = () => toCellId(activeCoord());
+  // 選択セルが変わったら画面内にスクロール追従
+  createEffect(
+    () => toCellId(activeCoord()),
+    (id) => {
+      cellRefs.get(id)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  );
+
+
+  // 2.5 列幅の状態管理（初期値 100px）
+  const colWidths = Array.from({ length: COLS }, () => createSignal(100));
+
+  const startColResize = (colIdx: number, e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const [getWidth, setWidth] = colWidths[colIdx];
+    const startWidth = getWidth();
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const nextWidth = Math.max(40, startWidth + (moveEvent.clientX - startX));
+      setWidth(nextWidth);
+    };
+
+    const onMouseUp = () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  };
+
+  // 座標を境界内に収めて移動するヘルパー
+  const moveSelection = (dRow: number, dCol: number) => {
+    setActiveCoord((prev) => ({
+      row: Math.max(0, Math.min(ROWS - 1, prev.row + dRow)),
+      col: Math.max(0, Math.min(COLS - 1, prev.col + dCol)),
+    }));
+  };
+
+  // 編集開始
+  const startEditing = (initialValue?: string) => {
+    const [getRaw, setRaw] = rawCells.get(activeId())!;
+    setEditBackup(getRaw());
+    if (initialValue !== undefined) {
+      setRaw(initialValue);
+    }
+    setIsEditing(true);
+  };
+
+  // 編集終了（フォーカスをグリッドに戻す）
+  const finishEditing = (cancel = false) => {
+    if (cancel) {
+      const [, setRaw] = rawCells.get(activeId())!;
+      setRaw(editBackup());
+    }
+    setIsEditing(false);
+    gridContainerRef.focus();
+  };
+
+  // 3. グリッド全体のキーボード操作（非編集時）
+  const handleGridKeyDown = (e: KeyboardEvent) => {
+    if (isEditing()) return;
+
+    switch (e.key) {
+      case "ArrowUp":
+        e.preventDefault(); // 画面スクロール防止
+        moveSelection(-1, 0);
+        break;
+      case "ArrowDown":
+        e.preventDefault();
+        moveSelection(1, 0);
+        break;
+      case "ArrowLeft":
+        e.preventDefault();
+        moveSelection(0, -1);
+        break;
+      case "ArrowRight":
+        e.preventDefault();
+        moveSelection(0, 1);
+        break;
+      case "Tab":
+        e.preventDefault();
+        moveSelection(0, e.shiftKey ? -1 : 1);
+        break;
+      case "Enter":
+      case "F2":
+        e.preventDefault();
+        startEditing();
+        break;
+      case "Backspace":
+      case "Delete":
+        e.preventDefault();
+        rawCells.get(activeId())![1]("");
+        break;
+      default:
+        // 修飾キーなしの1文字入力なら即座に上書き編集モードへ移行（Excel挙動）
+        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          startEditing(e.key);
+        }
+        break;
+    }
+  };
+
+  return (
+    <div style={{ "font-family": "sans-serif", "user-select": "none" }}>
+      {/* 数式バー */}
+      <div style={{ "margin-bottom": "8px" }}>
+        <strong>{activeId()}: </strong>
+        <input
+          style={{ width: "300px" }}
+          value={rawCells.get(activeId())![0]()}
+          onInput={(e) => rawCells.get(activeId())![1](e.currentTarget.value)}
+        />
+      </div>
+
+      {/* キーボード受付用のラッパー */}
+      <div
+        ref={gridContainerRef}
+        tabIndex={0}
+        onKeyDown={handleGridKeyDown}
+        style={{
+          width: "650px",
+          height: "360px",
+          overflow: "auto",
+          border: "1px solid #999",
+          outline: "none",
+        }}
+      >
+        <table 
+          style={{
+            "border-collapse": "collapse",
+            "table-layout": "fixed",
+            width: "max-content",
+          }} 
+
+	>
+
+
+<thead>
+  <tr>
+    <th style={{ width: "40px", border: "1px solid #ccc", background: "#f4f4f4", position: "sticky", top: 0, left: 0, "z-index": 3 }} />
+    <For each={Array.from({ length: COLS }, (_, c) => c)}>
+      {(c) => (
+        <th
+          style={{
+            width: `${colWidths[c][0]()}px`,
+            border: "1px solid #ccc",
+            background: "#f4f4f4",
+            position: "sticky",
+            top: 0,
+            "z-index": 2,
+          }}
+        >
+          {String.fromCharCode(65 + c)}
+          {/* 右端のドラッグハンドル */}
+          <div
+            onMouseDown={(e) => startColResize(c, e)}
+            style={{
+              position: "absolute",
+              top: 0,
+              right: 0,
+              width: "5px",
+              height: "100%",
+              cursor: "col-resize",
+            }}
+          />
+        </th>
+      )}
+    </For>
+  </tr>
+</thead>
+
+
+<tbody>
+  <For each={Array.from({ length: ROWS }, (_, r) => r)}>
+    {(r) => (
+      <tr>
+        <td style={{ "text-align": "center", border: "1px solid #ccc", background: "#f4f4f4", position: "sticky", left: 0, "z-index": 1 }}>
+          {r + 1}
+        </td>
+        <For each={Array.from({ length: COLS }, (_, c) => c)}>
+          {(c) => {
+            const id = toCellId({ row: r, col: c });
+            const [getRaw, setRaw] = rawCells.get(id)!;
+            const getComputed = computedCells.get(id)!;
+            const isSelected = () => activeCoord().row === r && activeCoord().col === c;
+            const isCellEditing = () => isSelected() && isEditing();
+            return (
+              <td
+                ref={(el) => cellRefs.set(id, el)}
+                onClick={() => {
+                  if (isEditing() && !isSelected()) finishEditing();
+                  setActiveCoord({ row: r, col: c });
+                  gridContainerRef.focus();
+                }}
+                onDblClick={() => {
+                  setActiveCoord({ row: r, col: c });
+                  startEditing();
+                }}
+                style={{
+                  border: isSelected() ? "2px solid #0066cc" : "1px solid #ccc",
+                  padding: "4px",
+                  height: "24px",
+		  width: `${colWidths[c][0]()}px`, // ← "100px" から変更
+                  boxSizing: "border-box",
+                  overflow: "hidden",
+                  "white-space": "nowrap",
+                  "scroll-margin-top": "28px",
+                  "scroll-margin-left": "42px",
+                }}
+              >
+                {isCellEditing() ? (
+                  <input
+                    ref={(el) => setTimeout(() => el.focus(), 0)}
+                    value={getRaw()}
+                    onInput={(e) => setRaw(e.currentTarget.value)}
+                    onBlur={() => finishEditing()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        finishEditing();
+                        moveSelection(1, 0);
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        finishEditing(true);
+                      } else if (e.key === "Tab") {
+                        e.preventDefault();
+                        finishEditing();
+                        moveSelection(0, e.shiftKey ? -1 : 1);
+                      }
+                    }}
+                    style={{ width: "100%", border: "none", outline: "none" }}
+                  />
+                ) : (
+                  <span>{getComputed()}</span>
+                )}
+              </td>
+            );
+          }}
+        </For>
+      </tr>
+    )}
+  </For>
+</tbody>
+
+        </table>
+      </div>
+    </div>
+  );
+}

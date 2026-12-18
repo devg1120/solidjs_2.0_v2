@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Beautiful Mermaid — Live Editor</title>
+  <link rel="preconnect" href="https://googleapis.com" />
+  <link rel="preconnect" href="https://gstatic.com" crossorigin />
+  <link href="https://googleapis.com" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      --t-bg: #ffffff;
+      --t-fg: #27272a;
+      --t-accent: #3b82f6;
+      font-family: 'Geist', system-ui, -apple-system, sans-serif;
+      background: var(--t-bg);
+      color: var(--t-fg);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.65rem 1.25rem;
+      border-bottom: 1px solid color-mix(in srgb, var(--t-fg) 12%, var(--t-bg));
+      background: color-mix(in srgb, var(--t-fg) 2%, var(--t-bg));
+    }
+
+    .nav-group, .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+    }
+
+    a.back-link {
+      color: var(--t-fg);
+      text-decoration: none;
+      font-size: 0.85rem;
+      font-weight: 500;
+      padding: 0.35rem 0.6rem;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--t-fg) 6%, var(--t-bg));
+    }
+
+    select, button {
+      padding: 0.35rem 0.7rem;
+      border-radius: 6px;
+      border: 1px solid color-mix(in srgb, var(--t-fg) 15%, var(--t-bg));
+      background: var(--t-bg);
+      color: var(--t-fg);
+      font-family: inherit;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+
+    button.primary {
+      background: var(--t-fg);
+      color: var(--t-bg);
+      border-color: var(--t-fg);
+      font-weight: 500;
+    }
+    .workspace {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    @media (max-width: 768px) {
+      .workspace { flex-direction: column; }
+    }
+
+    .editor-pane {
+      width: 38%;
+      min-width: 280px;
+      border-right: 1px solid color-mix(in srgb, var(--t-fg) 12%, var(--t-bg));
+      display: flex;
+      flex-direction: column;
+      background: color-mix(in srgb, var(--t-fg) 1.5%, var(--t-bg));
+    }
+
+    @media (max-width: 768px) {
+      .editor-pane { width: 100%; height: 40%; border-right: none; border-bottom: 1px solid color-mix(in srgb, var(--t-fg) 12%, var(--t-bg)); }
+    }
+
+    textarea {
+      flex: 1;
+      width: 100%;
+      padding: 1rem 1.25rem;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: var(--t-fg);
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 0.875rem;
+      line-height: 1.6;
+      tab-size: 2;
+    }
+
+    .preview-pane {
+      flex: 1;
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 2rem;
+      overflow: auto;
+    }
+
+    #preview-stage {
+      transform-origin: center center;
+      transition: transform 0.1s ease-out;
+    }
+
+    #ascii-output {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 0.85rem;
+      line-height: 1.25;
+      white-space: pre;
+    }
+
+    .zoom-bar {
+      position: absolute;
+      bottom: 1rem;
+      right: 1rem;
+      display: flex;
+      gap: 0.35rem;
+      align-items: center;
+      padding: 0.3rem;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--t-bg) 90%, transparent);
+      border: 1px solid color-mix(in srgb, var(--t-fg) 12%, var(--t-bg));
+      backdrop-filter: blur(6px);
+    }
+
+    .zoom-bar span {
+      font-size: 0.78rem;
+      min-width: 44px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-group">
+      <a href="/" class="back-link">← TOP</a>
+      &emsp;&emsp;
+      <label id="group" >Group</label>
+      &emsp;
+      <select id="preset-select">
+        <option value="">Load Preset...</option>
+      </select>
+    </div>
+    <div class="controls">
+<!--
+      <select id="mode-select">
+        <option value="svg">SVG Mode</option>
+        <option value="ascii">ASCII (Unicode)</option>
+        <option value="ascii-pure">ASCII (Pure)</option>
+      </select>
+-->
+      <select id="theme-select"></select>
+      <button id="share-btn" type="button">Copy Link</button>
+      <button id="copy-btn" type="button">Copy Output</button>
+      <button id="download-btn" type="button" class="primary">Download SVG</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <div class="editor-pane">
+      <textarea id="code-input" spellcheck="false" placeholder="Enter Mermaid syntax..."></textarea>
+    </div>
+    <div class="preview-pane">
+      <div id="preview-stage"></div>
+      <div class="zoom-bar">
+        <button type="button" id="zoom-out-btn">−</button>
+        <span id="zoom-label">100%</span>
+        <button type="button" id="zoom-in-btn">+</button>
+        <button type="button" id="zoom-reset-btn">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/editor/main.ts"></script>
+
+</body>
+</html>
