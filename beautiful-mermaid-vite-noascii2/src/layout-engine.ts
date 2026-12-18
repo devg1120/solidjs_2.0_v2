@@ -69,7 +69,7 @@ function estimateNodeSize(id: string, label: string, shape: string): { width: nu
 
   let width = metrics.width + NODE_PADDING.horizontal * 2
   let height = metrics.height + NODE_PADDING.vertical * 2
-
+/*
   if (shape === 'diamond') {
     const side = Math.max(width, height) + NODE_PADDING.diamondExtra
     width = side
@@ -79,6 +79,21 @@ function estimateNodeSize(id: string, label: string, shape: string): { width: nu
   if (shape === 'circle' || shape === 'doublecircle') {
     const diameter = Math.ceil(Math.sqrt(width * width + height * height)) + 8
     width = shape === 'doublecircle' ? diameter + 12 : diameter
+    height = width
+  }
+*/
+  if (shape === 'diamond') {
+    // テキストが斜辺に干渉しない最小限の余白に調整（従来の +24 から縮小）
+    //const side = Math.max(width * 0.85, height * 1.45) + 12
+    const side = Math.max(width * 0.85, height * 1.45) + 8
+    width = Math.round(side)
+    height = Math.round(side)
+  }
+
+  if (shape === 'circle' || shape === 'doublecircle') {
+    // テキスト幅ベースの自然な直径に調整（従来の対角線 √(w²+h²) 計算を緩和）
+    const diameter = Math.ceil(Math.max(metrics.width + 24, metrics.height + 24))
+    width = shape === 'doublecircle' ? diameter + 10 : diameter
     height = width
   }
 
