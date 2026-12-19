@@ -7,6 +7,7 @@ import { test2 } from '../test2-data';
 import { test3 } from '../test3-data';
 import { xychartSamples } from '../xychart-samples-data';
 import { initSyntaxHelpModal } from './help-modal';
+import { manualSamples } from '../manual-data';
 
 const searchInput = document.getElementById('search-input') as HTMLInputElement;
 const datasetSelect = document.getElementById('dataset-select') as HTMLSelectElement;
@@ -63,6 +64,12 @@ function getCurrentDataset(): Sample[] {
     return xychartSamples.map((s) => ({
       ...s,
       options: { interactive: true },
+    }));
+  }
+  if (datasetSelect.value === 'manual') {
+    return manualSamples.map((s) => ({
+      ...s,
+      options: { ...s.options, interactive: true },
     }));
   }
   if (datasetSelect.value === 'test1') {

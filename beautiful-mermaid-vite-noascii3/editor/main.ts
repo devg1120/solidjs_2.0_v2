@@ -7,6 +7,7 @@ import { test2 } from '../test2-data';
 import { test3 } from '../test3-data';
 import { xychartSamples } from '../xychart-samples-data';
 import { initSyntaxHelpModal } from '../src/help-modal';
+import { manualSamples } from '../manual-data';
 
 const codeInput = document.getElementById('code-input') as HTMLTextAreaElement;
 const previewStage = document.getElementById('preview-stage') as HTMLDivElement;
@@ -58,6 +59,8 @@ if (dataset == "test1") {
   allPresets = [ ...samples ]
 } else if (dataset == "xychart") {
   allPresets = [ ...xychartSamples ]
+} else if (dataset == "manual") {
+  allPresets = [ ...manualSamples ]
 }
 
 allPresets.forEach((item, idx) => {
