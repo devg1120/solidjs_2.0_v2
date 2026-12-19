@@ -473,6 +473,8 @@ function elkToPositioned(
   // Apply per-node relative position offsets (dx, dy) and adjust connected edges
   applyNodeOffsets(nodes, edges, graph, nodeOverrides)
 
+  fixMisplacedSubgraphEdges(nodes, edges, graph)
+
   // Shape-aware edge clipping
   const nodeMap = new Map(nodes.map(n => [n.id, n]))
   for (const edge of edges) {
@@ -916,6 +918,93 @@ function collectEdgeSegments(
   if (elkNode.children) {
     for (const child of elkNode.children) {
       collectEdgeSegments(child, segments, offsetX + (child.x ?? 0), offsetY + (child.y ?? 0))
+    }
+  }
+}
+
+/**
+ * ネストされたサブグラフ内のエッジ（例: 1st > 2nd 内の C --> D）で、
+ * ELK の座標系ズレによりエッジがノードから離れてしまった場合に、
+ * 実際のノード座標から接続パスを再構築する。
+ */
+function fixMisplacedSubgraphEdges(
+  nodes: PositionedNode[],
+  edges: PositionedEdge[],
+  graph: MermaidGraph
+): void {
+  const nodeMap = new Map(nodes.map(n => [n.id, n]))
+  const nodeToSubgraph = buildNodeToSubgraphMap(graph.subgraphs)
+
+  // サブグラフの direction 設定を引けるマップ
+  const sgDirectionMap = new Map<string, Direction>()
+  const collectDirs = (sgs: MermaidSubgraph[]) => {
+    for (const sg of sgs) {
+      if (sg.direction) sgDirectionMap.set(sg.id, sg.direction)
+      collectDirs(sg.children)
+    }
+  }
+  collectDirs(graph.subgraphs)
+
+  for (const edge of edges) {
+    if (edge.points.length < 2) continue
+    const src = nodeMap.get(edge.source)
+    const tgt = nodeMap.get(edge.target)
+    if (!src || !tgt) continue
+
+    // 始点がソースノードの矩形（±15px）から外れているか判定
+    const p0 = edge.points[0]!
+    const margin = 15
+    const isAttached =
+      p0.x >= src.x - margin &&
+      p0.x <= src.x + src.width + margin &&
+      p0.y >= src.y - margin &&
+      p0.y <= src.y + src.height + margin
+
+    if (isAttached) continue
+
+    // 所属サブグラフの方向（なければグラフ全体の方向）に従って接続点を算出
+    const sgId = nodeToSubgraph.get(edge.source)
+    const dir = (sgId && sgDirectionMap.get(sgId)) || graph.direction
+
+    const srcCx = src.x + src.width / 2
+    const srcCy = src.y + src.height / 2
+    const tgtCx = tgt.x + tgt.width / 2
+    const tgtCy = tgt.y + tgt.height / 2
+
+    if (dir === 'LR' || (dir !== 'RL' && Math.abs(tgtCx - srcCx) >= Math.abs(tgtCy - srcCy))) {
+      const goRight = tgtCx >= srcCx
+      const startX = goRight ? src.x + src.width : src.x
+      const endX = goRight ? tgt.x : tgt.x + tgt.width
+      const midX = (startX + endX) / 2
+      edge.points = Math.abs(srcCy - tgtCy) < 1
+        ? [{ x: startX, y: srcCy }, { x: endX, y: tgtCy }]
+        : [{ x: startX, y: srcCy }, { x: midX, y: srcCy }, { x: midX, y: tgtCy }, { x: endX, y: tgtCy }]
+    } else if (dir === 'RL') {
+      const startX = src.x
+      const endX = tgt.x + tgt.width
+      const midX = (startX + endX) / 2
+      edge.points = Math.abs(srcCy - tgtCy) < 1
+        ? [{ x: startX, y: srcCy }, { x: endX, y: tgtCy }]
+        : [{ x: startX, y: srcCy }, { x: midX, y: srcCy }, { x: midX, y: tgtCy }, { x: endX, y: tgtCy }]
+    } else if (dir === 'BT') {
+      const startY = src.y
+      const endY = tgt.y + tgt.height
+      const midY = (startY + endY) / 2
+      edge.points = Math.abs(srcCx - tgtCx) < 1
+        ? [{ x: srcCx, y: startY }, { x: tgtCx, y: endY }]
+        : [{ x: srcCx, y: startY }, { x: srcCx, y: midY }, { x: tgtCx, y: midY }, { x: tgtCx, y: endY }]
+    } else {
+      // TD / TB
+      const startY = src.y + src.height
+      const endY = tgt.y
+      const midY = (startY + endY) / 2
+      edge.points = Math.abs(srcCx - tgtCx) < 1
+        ? [{ x: srcCx, y: startY }, { x: tgtCx, y: endY }]
+        : [{ x: srcCx, y: startY }, { x: srcCx, y: midY }, { x: tgtCx, y: midY }, { x: tgtCx, y: endY }]
+    }
+
+    if (edge.label) {
+      edge.labelPosition = calculatePathMidpoint(edge.points)
     }
   }
 }

@@ -578,6 +578,14 @@ interface ConsumedNode {
   remaining: string
 }
 
+function hasNodeInSubgraphs(subgraphs: MermaidSubgraph[], nodeId: string): boolean {
+  for (const sg of subgraphs) {
+    if (sg.nodeIds.includes(nodeId)) return true
+    if (hasNodeInSubgraphs(sg.children, nodeId)) return true
+  }
+  return false
+}
+
 /**
  * Try to consume a node definition from the start of `text`.
  * If the node has a shape+label (e.g. A[Text]), it's registered in the graph.
@@ -607,16 +615,42 @@ function consumeNode(
   // Bare node reference — only register if node doesn't exist yet.
   // If it already exists, do NOT track it in the current subgraph;
   // nodes belong to the subgraph where they're first defined.
+  // Bare node reference
   if (id === null) {
     const bareMatch = text.match(BARE_NODE_REGEX)
     if (bareMatch) {
       id = bareMatch[1]!
       if (!graph.nodes.has(id)) {
         registerNode(graph, subgraphStack, { id, label: id, shape: 'rectangle' })
+      } else if (subgraphStack.length > 0) {
+        // 先行するエッジ（例: 1st 内の A --> C）で親サブグラフに仮登録されていた場合、
+        // 内側のサブグラフ（例: 2nd 内の C --> D）で定義されたときに所属を移す
+        const currentSg = subgraphStack[subgraphStack.length - 1]!
+        const isAlreadyInAnySubgraph =
+          hasNodeInSubgraphs(graph.subgraphs, id) ||
+          subgraphStack.some(sg => sg.nodeIds.includes(id))
+
+        if (!isAlreadyInAnySubgraph) {
+          currentSg.nodeIds.push(id)
+        } else {
+          // 親サブグラフに直接入っていた場合は、より深い現在のサブグラフへ移動
+          for (let s = 0; s < subgraphStack.length - 1; s++) {
+            const parentSg = subgraphStack[s]!
+            if (parentSg.nodeIds.includes(id)) {
+              parentSg.nodeIds = parentSg.nodeIds.filter(nid => nid !== id)
+              if (!currentSg.nodeIds.includes(id)) {
+                currentSg.nodeIds.push(id)
+              }
+              break
+            }
+          }
+        }
       }
       remaining = text.slice(bareMatch[0].length)
     }
   }
+
+ 
 
   if (id === null) return null
 
