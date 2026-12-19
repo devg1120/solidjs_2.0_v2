@@ -6709,7 +6709,7 @@ function estimateNodeSize(id: string, label: string, shape: string): { width: nu
 
   let width = metrics.width + NODE_PADDING.horizontal * 2
   let height = metrics.height + NODE_PADDING.vertical * 2
-
+/*
   if (shape === 'diamond') {
     const side = Math.max(width, height) + NODE_PADDING.diamondExtra
     width = side
@@ -6719,6 +6719,21 @@ function estimateNodeSize(id: string, label: string, shape: string): { width: nu
   if (shape === 'circle' || shape === 'doublecircle') {
     const diameter = Math.ceil(Math.sqrt(width * width + height * height)) + 8
     width = shape === 'doublecircle' ? diameter + 12 : diameter
+    height = width
+  }
+*/
+
+  if (shape === 'diamond') {
+    // テキスト幅と高さからコンパクトなひし形サイズを算出
+    const side = Math.max(metrics.width + 26, metrics.height * 1.6 + 16)
+    width = Math.round(side)
+    height = Math.round(side * 0.85) // 縦を少し抑えて横長バランスにすると他のノードと高さが揃いやすい
+  }
+
+  if (shape === 'circle' || shape === 'doublecircle') {
+    // テキスト幅ベースの自然な直径に調整（従来の対角線 √(w²+h²) 計算を緩和）
+    const diameter = Math.ceil(Math.max(metrics.width + 24, metrics.height + 24))
+    width = shape === 'doublecircle' ? diameter + 10 : diameter
     height = width
   }
 
@@ -13836,9 +13851,9 @@ flowchart TB
     J{{"六角形"}}
 
     K[/"平行四辺形"/]
-    L[\"平行四辺形2"\]
-    M[/"台形"\]
-    N[\"台形2"/]
+    L[\\"平行四辺形2"\\]
+    M[/"台形"\\]
+    N[\\"台形2"/]
 
 `},
 
@@ -14111,6 +14126,41 @@ export interface Sample {
 */
 
 export const test3: Sample[] = [
+
+  {
+    title: '全機能網羅チェック（コンパクト版）',
+    category: 'Test',
+    description: '全14図形（3段折り返し）、双方向矢印、init間隔指定、linkStyleラベル枠制御の一括確認',
+    source: String.raw`%%{init: {'flowchart': {'nodeSpacing': 40, 'rankSpacing': 34, 'diagramPadding': 20, 'edgeLabelBorder': false}}}%%
+flowchart TD
+    subgraph shapes [1. 全14種類のノード形状]
+        direction LR
+        S1[四角形] --> S2(角丸四角) --> S3{ひし形} --> S4([スタジアム]) --> S5((円形))
+        S6(((二重円))) --> S7[[サブルーチン]] --> S8{{六角形}} --> S9[(円柱DB)] --> S10>旗形]
+        S11[/台形\] --> S12[\逆台形/] --> S13[/平行四辺形1/] --> S14[\平行四辺形2\]
+    end
+
+    subgraph edges [2. エッジ種別・双方向矢印・ラベル枠制御]
+        direction TB
+        E1[開始] -->|実線矢印| E2{分岐判定}
+        E2 -- 枠なしラベル --> E3[処理A]
+        E2 -- 枠あり上書き --> E4[処理B]
+        E3 <-->|双方向実線| E5[連携先1]
+        E4 <-.->|双方向点線| E6[連携先2]
+        E5 <==>|双方向太線| E7[ストレージ]
+        E6 ---|矢印なし| E7
+    end
+
+    shapes --> E1
+    E7 --> EndNode([完了]):::done
+
+    classDef done fill:#10b981,stroke:#059669,color:#ffffff
+    style E2 fill:#fef3c7,stroke:#d97706,color:#92400e
+
+    linkStyle 13 label-border:solid
+    linkStyle 14 stroke:#3b82f6,stroke-width:2px`,
+  },
+
 
   {
     title: 'TEST3 Mermaid graph TD',

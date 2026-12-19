@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Beautiful Mermaid — Showcase</title>
+  <link rel="preconnect" href="https://googleapis.com" />
+  <link rel="preconnect" href="https://gstatic.com" crossorigin />
+  <link href="https://googleapis.com" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      --t-bg: #ffffff;
+      --t-fg: #27272a;
+      --t-accent: #3b82f6;
+      font-family: 'Geist', system-ui, -apple-system, sans-serif;
+      background: color-mix(in srgb, var(--t-fg) 4%, var(--t-bg));
+      color: var(--t-fg);
+      line-height: 1.6;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.75rem 2rem;
+      background: color-mix(in srgb, var(--t-bg) 90%, transparent);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid color-mix(in srgb, var(--t-fg) 10%, var(--t-bg));
+    }
+
+    .brand { font-weight: 700; font-size: 1.05rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+
+    select, button, input {
+      padding: 0.4rem 0.75rem;
+      border-radius: 8px;
+      border: 1px solid color-mix(in srgb, var(--t-fg) 14%, var(--t-bg));
+      background: var(--t-bg);
+      color: var(--t-fg);
+      font-family: inherit;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    input[type="search"] { cursor: text; min-width: 180px; }
+
+    .container {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 2rem;
+    }
+
+    .stats {
+      font-size: 0.85rem;
+      color: color-mix(in srgb, var(--t-fg) 55%, var(--t-bg));
+      margin-bottom: 1.5rem;
+    }
+    .sample-card {
+      background: var(--t-bg);
+      border: 1px solid color-mix(in srgb, var(--t-fg) 10%, var(--t-bg));
+      border-radius: 12px;
+      margin-bottom: 2rem;
+      overflow: hidden;
+    }
+
+    .sample-header {
+      padding: 1rem 1.5rem;
+      border-bottom: 1px solid color-mix(in srgb, var(--t-fg) 8%, var(--t-bg));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 1rem;
+    }
+
+    .sample-header h2 { font-size: 1.2rem; font-weight: 600; }
+    .sample-desc {
+      font-size: 0.9rem;
+      color: color-mix(in srgb, var(--t-fg) 60%, var(--t-bg));
+      margin-top: 0.2rem;
+    }
+
+    .badge {
+      font-size: 0.75rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--t-fg) 8%, var(--t-bg));
+      white-space: nowrap;
+    }
+
+    .sample-grid {
+      display: grid;
+      grid-template-columns: minmax(220px, 1fr) minmax(280px, 1.8fr) minmax(260px, 1.5fr);
+      min-height: 280px;
+    }
+
+    @media (max-width: 960px) {
+      .sample-grid { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      padding: 1.25rem;
+      overflow: auto;
+      position: relative;
+    }
+
+    .source-panel {
+      background: color-mix(in srgb, var(--t-fg) 2%, var(--t-bg));
+      border-right: 1px solid color-mix(in srgb, var(--t-fg) 8%, var(--t-bg));
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .source-panel pre {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 0.8rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .svg-panel {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: 1px solid color-mix(in srgb, var(--t-fg) 8%, var(--t-bg));
+    }
+
+    .svg-panel svg { max-width: 100%; height: auto; }
+
+    .ascii-panel {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: color-mix(in srgb, var(--t-fg) 1.5%, var(--t-bg));
+    }
+
+    .ascii-panel pre {
+      /*font-family: 'JetBrains Mono', ui-monospace, monospace; */
+       font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace; line-height: 1.25;
+      font-size: 0.72rem;
+      line-height: 1.25;
+      white-space: pre;
+
+      font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace; line-height: 1.25;
+
+    }
+
+    .edit-link {
+      align-self: flex-start;
+      margin-top: 1rem;
+      font-size: 0.75rem;
+      padding: 0.25rem 0.6rem;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Beautiful Mermaid</div>
+    <div class="controls">
+      <input type="search" id="search-input" placeholder="Search samples..." />
+      <select id="dataset-select">
+        <option value="test1">Test1  (test1-data.ts)</option>
+        <option value="test2">Test2  (test2-data.ts)</option>
+        <option value="test3">Test3  (test3-data.ts)</option>
+        <option value="main">Core Samples (samples-data.ts)</option>
+        <option value="xychart">XY Chart Suite (100+ charts)</option>
+      </select>
+      <select id="category-select">
+        <option value="ALL">All Categories</option>
+      </select>
+      <select id="theme-select"></select>
+      <button type="button" id="random-theme-btn">Random Theme</button>
+      <a href="/editor.html" style="text-decoration: none;">
+        <button type="button">Live Editor →</button>
+      </a>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="stats" id="stats-bar">Loading samples...</div>
+    <div id="samples-container"></div>
+  </main>
+
+  <script type="module" src="/src/samples-main.ts"></script>
+   <script>
+    (function() {
+      var themes = {
+        'zinc-light': ['#FFFFFF', '#27272A'],
+        'zinc-dark': ['#18181B', '#FAFAFA'],
+        'tokyo-night': ['#1a1b26', '#a9b1d6'],
+        'tokyo-night-storm': ['#24283b', '#a9b1d6'],
+        'tokyo-night-light': ['#d5d6db', '#343b58'],
+        'catppuccin-mocha': ['#1e1e2e', '#cdd6f4'],
+        'catppuccin-latte': ['#eff1f5', '#4c4f69'],
+        'nord': ['#2e3440', '#d8dee9'],
+        'nord-light': ['#eceff4', '#2e3440'],
+        'dracula': ['#282a36', '#f8f8f2'],
+        'github-light': ['#ffffff', '#1f2328'],
+        'github-dark': ['#0d1117', '#e6edf3'],
+        'solarized-light': ['#fdf6e3', '#657b83'],
+        'solarized-dark': ['#002b36', '#839496'],
+        'one-dark': ['#282c34', '#abb2bf']
+      };
+      var key = localStorage.getItem('bm-theme') || 'nord';
+      var t = themes[key] || themes['nord'];
+      document.body.style.setProperty('--t-bg', t[0]);
+      document.body.style.setProperty('--t-fg', t[1]);
+    })();
+  </script>
+</body>
+</html>
