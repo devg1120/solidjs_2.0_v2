@@ -27,6 +27,34 @@ import { renderXYChartSvg } from './xychart/renderer.ts'
 /**
  * Detect the diagram type from the mermaid source text.
  */
+/**
+ * 複数行の `%%{ ... }%%` ディレクティブブロックと単一行の `%%` コメントを除去する。
+ */
+function stripMermaidComments(text: string): string {
+  return text
+    .replace(/%%\{[\s\S]*?\}%%/g, '')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => l.length > 0 && !l.startsWith('%%'))
+    .join('\n')
+}
+
+/**
+ * Detect the diagram type from the mermaid source text.
+ */
+function detectDiagramType(text: string): 'flowchart' | 'sequence' | 'class' | 'er' | 'xychart' {
+  const cleaned = stripMermaidComments(text)
+  const firstLine = cleaned.split(/[\n;]/)[0]?.trim().toLowerCase() ?? ''
+
+  if (/^xychart(-beta)?\b/.test(firstLine)) return 'xychart'
+  if (/^sequencediagram\s*$/.test(firstLine)) return 'sequence'
+  if (/^classdiagram\s*$/.test(firstLine)) return 'class'
+  if (/^erdiagram\s*$/.test(firstLine)) return 'er'
+
+  return 'flowchart'
+}
+
+/*
 function detectDiagramType(text: string): 'flowchart' | 'sequence' | 'class' | 'er' | 'xychart' {
   const firstLine = text.trim().split(/[\n;]/)[0]?.trim().toLowerCase() ?? ''
 
@@ -37,6 +65,7 @@ function detectDiagramType(text: string): 'flowchart' | 'sequence' | 'class' | '
 
   return 'flowchart'
 }
+*/
 
 function buildColors(options: RenderOptions): DiagramColors {
   return {
@@ -116,7 +145,11 @@ export function renderMermaidSVG(
   const transparent = mergedOptions.transparent ?? false
   const diagramType = detectDiagramType(text)
 
-  const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0 && !l.startsWith('%%'))
+  //const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0 && !l.startsWith('%%'))
+
+  const cleanedText = stripMermaidComments(text)
+  const lines = cleanedText.split('\n')
+
 
   switch (diagramType) {
     case 'sequence': {

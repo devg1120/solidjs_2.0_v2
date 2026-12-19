@@ -17,6 +17,8 @@ import { normalizeBrTags } from './multiline-utils.ts'
  * Auto-detects diagram type (flowchart or state diagram).
  * Throws on invalid/unsupported input.
  */
+
+/*
 export function parseMermaid(text: string): MermaidGraph {
   const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0 && !l.startsWith('%%'))
 
@@ -24,6 +26,28 @@ export function parseMermaid(text: string): MermaidGraph {
     throw new Error('Empty mermaid diagram')
   }
 
+  // Detect diagram type from header
+  const header = lines[0]!
+
+  // State diagram: "stateDiagram-v2" or "stateDiagram"
+  if (/^stateDiagram(-v2)?\s*$/i.test(header)) {
+    return parseStateDiagram(lines)
+  }
+
+  // Flowchart: "graph TD" or "flowchart LR"
+  return parseFlowchart(lines)
+}
+*/
+export function parseMermaid(text: string): MermaidGraph {
+  const cleaned = text.replace(/%%\{[\s\S]*?\}%%/g, '')
+  const lines = cleaned
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => l.length > 0 && !l.startsWith('%%'))
+
+  if (lines.length === 0) {
+    throw new Error('Empty mermaid diagram')
+  }
   // Detect diagram type from header
   const header = lines[0]!
 

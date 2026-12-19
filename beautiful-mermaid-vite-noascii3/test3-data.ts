@@ -53,6 +53,26 @@ graph TD
     B --> C[幅130・左へ20・下へ16オフセット]`,
   },
 
+  {
+    title: '複数行 %%init サンプル（間隔＋ノードサイズ・位置指定）',
+    category: 'Layout',
+    description: '複数行に改行した %%{init}%% で間隔とノードサイズ・相対位置をまとめて指定する例',
+    source: `%%{init: {
+  'flowchart': {
+    'nodeSpacing': 45,
+    'rankSpacing': 30,
+    'edgeLabelBorder': false
+  },
+  'nodes': {
+    'A': { 'width': 150, 'height': 52 },
+    'B': { 'dx': 40, 'dy': -10 }
+  }
+}}%%
+graph TD
+    A[開始ノード] --> B[オフセット付きノード]
+    B -- ラベル枠なし --> C[終了ノード]`,
+  },
+
 
   {
     title: '全機能網羅チェック（コンパクト版）',
