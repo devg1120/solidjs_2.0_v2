@@ -6,6 +6,7 @@ import { test1 } from '../test1-data';
 import { test2 } from '../test2-data';
 import { test3 } from '../test3-data';
 import { xychartSamples } from '../xychart-samples-data';
+import { initSyntaxHelpModal } from '../src/help-modal';
 
 const codeInput = document.getElementById('code-input') as HTMLTextAreaElement;
 const previewStage = document.getElementById('preview-stage') as HTMLDivElement;
@@ -338,5 +339,7 @@ zoomResetBtn.addEventListener('click', () => {
   applyZoom();
 });
 
+initSyntaxHelpModal(shareBtn?.parentElement);
 // 初回描画
 updatePreview();
+

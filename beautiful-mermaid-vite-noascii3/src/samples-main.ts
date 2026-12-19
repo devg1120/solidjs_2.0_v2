@@ -6,6 +6,7 @@ import { test1 } from '../test1-data';
 import { test2 } from '../test2-data';
 import { test3 } from '../test3-data';
 import { xychartSamples } from '../xychart-samples-data';
+import { initSyntaxHelpModal } from './help-modal';
 
 const searchInput = document.getElementById('search-input') as HTMLInputElement;
 const datasetSelect = document.getElementById('dataset-select') as HTMLSelectElement;
@@ -360,4 +361,6 @@ updateCategoryOptions();
 requestAnimationFrame(() => {
   renderSamples();
 });
+
+initSyntaxHelpModal(randomThemeBtn?.parentElement);
 
