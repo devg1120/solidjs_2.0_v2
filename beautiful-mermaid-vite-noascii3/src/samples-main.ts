@@ -230,17 +230,42 @@ function renderSamples() {
     if (renderOpts.bg) {
       svgPanel.style.background = renderOpts.bg;
     }
-
+/*
     try {
       svgPanel.innerHTML = renderMermaidSVG(sample.source, renderOpts);
       const svgEl = svgPanel.querySelector('svg');
       if (svgEl) {
-        // 縮小（max-width: 100%）を解除して原寸サイズで表示し、はみ出し時は左端起点でスクロール
         svgEl.style.setProperty('max-width', 'none', 'important');
         svgEl.style.setProperty('max-height', 'none', 'important');
         svgEl.style.setProperty('flex-shrink', '0', 'important');
         svgEl.style.setProperty('margin', 'auto', 'important');
       }
+*/
+    try {
+      svgPanel.innerHTML = renderMermaidSVG(sample.source, renderOpts);
+      const svgEl = svgPanel.querySelector('svg');
+      if (svgEl) {
+        const isXYChart =
+          datasetSelect.value === 'xychart' ||
+          sample.category === 'XY Chart' ||
+          /^\s*xychart/i.test(sample.source);
+
+        if (isXYChart) {
+          // XY Chart はパネル幅にぴったり収めてスクロールなしで全体を見やすく表示
+          svgEl.style.setProperty('width', '100%', 'important');
+          svgEl.style.setProperty('max-width', '100%', 'important');
+          svgEl.style.setProperty('max-height', '360px', 'important');
+          svgEl.style.setProperty('height', 'auto', 'important');
+          svgEl.style.setProperty('margin', 'auto', 'important');
+        } else {
+          // フローチャート等の横長図は文字が潰れないよう原寸サイズ＋左端起点スクロールを維持
+          svgEl.style.setProperty('max-width', 'none', 'important');
+          svgEl.style.setProperty('max-height', 'none', 'important');
+          svgEl.style.setProperty('flex-shrink', '0', 'important');
+          svgEl.style.setProperty('margin', 'auto', 'important');
+        }
+      }
+
     } catch (err) {
       svgPanel.innerHTML = `<pre style="color:#ef4444;font-size:0.8rem;">SVG Error: ${escapeHtml(String(err))}</pre>`;
     }
