@@ -24,6 +24,95 @@ import { parseXYChart } from './xychart/parser.ts'
 import { layoutXYChart } from './xychart/layout.ts'
 import { renderXYChartSvg } from './xychart/renderer.ts'
 
+import { normalizeBrTags, renderMultilineText } from './multiline-utils.ts'
+import { measureMultilineText } from './text-metrics.ts'
+import { FONT_SIZES } from './styles.ts'
+
+/**
+ * SVG 全体の上部（top）または下部（bottom）にチャートタイトル・説明文ブロックを追加する。
+ */
+function applyChartCaption(svg: string, options: RenderOptions): string {
+  const title = options.title ? normalizeBrTags(options.title) : ''
+  const desc = options.description ? normalizeBrTags(options.description) : ''
+  if (!title && !desc) return svg
+
+  const pos = options.descriptionPosition ?? 'top'
+  const svgMatch = svg.match(/<svg[^>]*viewBox="0 0 ([\d.]+) ([\d.]+)"[^>]*>/)
+  if (!svgMatch) return svg
+
+  const origW = parseFloat(svgMatch[1]!)
+  const origH = parseFloat(svgMatch[2]!)
+
+  const titleMetrics = title ? measureMultilineText(title, 16, 700) : null
+  const descMetrics = desc ? measureMultilineText(desc, FONT_SIZES.groupHeader, 400) : null
+
+  const textMaxW = Math.max(titleMetrics?.width ?? 0, descMetrics?.width ?? 0)
+  const padX = 24
+  const padY = 14
+  const gapBetween = title && desc ? 6 : 0
+  const captionH = padY * 2 + (titleMetrics?.height ?? 0) + gapBetween + (descMetrics?.height ?? 0)
+
+  const newW = Math.max(origW, Math.ceil(textMaxW + padX * 2))
+  const newH = Math.ceil(origH + captionH)
+  const centerX = newW / 2
+
+  const captionParts: string[] = ['<g class="chart-caption">']
+  let curY = pos === 'top' ? padY : origH + padY
+
+  if (title && titleMetrics) {
+    captionParts.push(
+      '  ' + renderMultilineText(
+        title,
+        centerX,
+        curY + titleMetrics.height / 2,
+        16,
+        `text-anchor="middle" font-size="16" font-weight="700" fill="var(--_text)"`
+      )
+    )
+    curY += titleMetrics.height + gapBetween
+  }
+
+  if (desc && descMetrics) {
+    captionParts.push(
+      '  ' + renderMultilineText(
+        desc,
+        centerX,
+        curY + descMetrics.height / 2,
+        FONT_SIZES.groupHeader,
+        `text-anchor="middle" font-size="${FONT_SIZES.groupHeader}" font-weight="400" fill="var(--_text-sec)"`
+      )
+    )
+  }
+  captionParts.push('</g>')
+  const captionSvg = captionParts.join('\n')
+
+  // <svg> の viewBox, width, height を更新
+  let updated = svg.replace(
+    /(<svg[^>]*?)viewBox="0 0 [\d.]+ [\d.]+"([^>]*?)width="[\d.]+"([^>]*?)height="[\d.]+"/,
+    `$1viewBox="0 0 ${newW} ${newH}"$2width="${newW}"$3height="${newH}"`
+  )
+
+  if (pos === 'top') {
+    // 既存の描画要素を captionH 分だけ下にずらし、上部にキャプションを挿入
+    const shiftX = Math.max(0, (newW - origW) / 2)
+    updated = updated
+      .replace(/(<\/defs>)/, `$1\n${captionSvg}\n<g transform="translate(${shiftX}, ${captionH})">`)
+      .replace(/<\/svg>\s*$/, '</g>\n</svg>')
+  } else {
+    // 下部にキャプションを追加
+    const shiftX = Math.max(0, (newW - origW) / 2)
+    if (shiftX > 0) {
+      updated = updated
+        .replace(/(<\/defs>)/, `$1\n<g transform="translate(${shiftX}, 0)">`)
+        .replace(/<\/svg>\s*$/, `</g>\n${captionSvg}\n</svg>`)
+    } else {
+      updated = updated.replace(/<\/svg>\s*$/, `${captionSvg}\n</svg>`)
+    }
+  }
+
+  return updated
+}
+
 /**
  * Detect the diagram type from the mermaid source text.
  */
@@ -117,6 +206,23 @@ function extractInitOptions(text: string): Partial<RenderOptions> {
     } else if (fc.nodes && typeof fc.nodes === 'object') {
       extracted.nodes = fc.nodes as Record<string, NodeLayoutOverride>
     }
+// extractInitOptions 内に追記：
+    if (typeof parsed.title === 'string') {
+      extracted.title = parsed.title
+    } else if (typeof fc.title === 'string') {
+      extracted.title = fc.title
+    }
+    if (typeof parsed.description === 'string') {
+      extracted.description = parsed.description
+    } else if (typeof parsed.caption === 'string') {
+      extracted.description = parsed.caption
+    } else if (typeof fc.description === 'string') {
+      extracted.description = fc.description
+    }
+    const rawPos = (parsed.descriptionPosition ?? fc.descriptionPosition) as string | undefined
+    if (rawPos === 'top' || rawPos === 'bottom') {
+      extracted.descriptionPosition = rawPos
+    }
 
     return extracted
   } catch {
@@ -151,34 +257,44 @@ export function renderMermaidSVG(
   const lines = cleanedText.split('\n')
 
 
+  let svg: string
+
   switch (diagramType) {
     case 'sequence': {
       const diagram = parseSequenceDiagram(lines)
       const positioned = layoutSequenceDiagram(diagram, mergedOptions)
-      return renderSequenceSvg(positioned, colors, font, transparent)
+      svg = renderSequenceSvg(positioned, colors, font, transparent)
+      break
     }
     case 'class': {
       const diagram = parseClassDiagram(lines)
       const positioned = layoutClassDiagramSync(diagram, mergedOptions)
-      return renderClassSvg(positioned, colors, font, transparent)
+      svg = renderClassSvg(positioned, colors, font, transparent)
+      break
     }
     case 'er': {
       const diagram = parseErDiagram(lines)
       const positioned = layoutErDiagramSync(diagram, mergedOptions)
-      return renderErSvg(positioned, colors, font, transparent)
+      svg = renderErSvg(positioned, colors, font, transparent)
+      break
     }
     case 'xychart': {
       const chart = parseXYChart(lines)
       const positioned = layoutXYChart(chart, mergedOptions)
-      return renderXYChartSvg(positioned, colors, font, transparent, mergedOptions.interactive ?? false)
+      svg = renderXYChartSvg(positioned, colors, font, transparent, mergedOptions.interactive ?? false)
+      break
     }
     case 'flowchart':
     default: {
       const graph = parseMermaid(text)
       const positioned = layoutGraphSync(graph, mergedOptions)
-      return renderSvg(positioned, colors, font, transparent, mergedOptions.edgeLabelBorder ?? true)
+      svg = renderSvg(positioned, colors, font, transparent, mergedOptions.edgeLabelBorder ?? true)
+      break
     }
   }
+
+  return applyChartCaption(svg, mergedOptions)
+
 }
 
 export async function renderMermaidSVGAsync(

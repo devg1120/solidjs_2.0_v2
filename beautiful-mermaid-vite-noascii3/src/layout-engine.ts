@@ -475,6 +475,7 @@ function elkToPositioned(
 
   fixMisplacedSubgraphEdges(nodes, edges, graph)
 
+
   // Shape-aware edge clipping
   const nodeMap = new Map(nodes.map(n => [n.id, n]))
   for (const edge of edges) {
@@ -489,10 +490,13 @@ function elkToPositioned(
     }
   }
 
-  // If negative dx/dy shifted elements past the top/left padding, normalize coordinates
-  normalizeNegativeBounds(nodes, edges, groups, padding)
+  // ▼ 追加：ノード付箋（note）の座標計算
+  const notes = layoutNodeNotes(nodes, graph)
 
-  // Calculate final bounds including all nodes, groups, and edges
+  // If negative dx/dy or left/top notes shifted elements past padding, normalize coordinates
+  normalizeNegativeBounds(nodes, edges, groups, notes, padding)
+
+  // Calculate final bounds including all nodes, groups, notes, and edges
   let width = elkResult.width ?? 800
   let height = elkResult.height ?? 600
   const arrowMargin = ARROW_HEAD.width
@@ -505,6 +509,11 @@ function elkToPositioned(
   for (const b of flattenGroupBounds(groups)) {
     width = Math.max(width, b.right + padding)
     height = Math.max(height, b.bottom + padding)
+  }
+
+  for (const note of notes) {
+    width = Math.max(width, note.x + note.width + padding)
+    height = Math.max(height, note.y + note.height + padding)
   }
 
   for (const edge of edges) {
@@ -524,6 +533,155 @@ function elkToPositioned(
     nodes,
     edges,
     groups,
+    notes,
+  }
+
+}
+
+
+/**
+ * ノードに対する付箋コメント（note）の座標を算出する。
+ * 同一ノード・同一方向に複数の note が指定された場合は縦にスタックする。
+ */
+function layoutNodeNotes(
+  nodes: PositionedNode[],
+  graph: MermaidGraph
+): PositionedNodeNote[] {
+  if (!graph.notes || graph.notes.length === 0) return []
+
+  const nodeMap = new Map(nodes.map(n => [n.id, n]))
+  const result: PositionedNodeNote[] = []
+  const GAP = 18
+  const PAD_X = 12
+  const PAD_Y = 8
+
+  // 同じノードの同じ向きに複数付箋が付いたときのスタック管理
+  const stackOffset = new Map<string, number>()
+
+  for (const note of graph.notes) {
+    const target = nodeMap.get(note.nodeId)
+    if (!target) continue
+
+    const metrics = measureMultilineText(note.text, FONT_SIZES.edgeLabel, FONT_WEIGHTS.edgeLabel)
+    const width = Math.max(64, Math.ceil(metrics.width + PAD_X * 2))
+    const height = Math.max(28, Math.ceil(metrics.height + PAD_Y * 2))
+
+    const key = `${note.nodeId}:${note.position}`
+    const extraOffset = stackOffset.get(key) ?? 0
+
+    const cx = target.x + target.width / 2
+    const cy = target.y + target.height / 2
+
+    let x = 0
+    let y = 0
+    let anchorX = cx
+    let anchorY = cy
+
+    switch (note.position) {
+      case 'left':
+        x = target.x - GAP - width
+        y = cy - height / 2 + extraOffset
+        anchorX = target.x
+        anchorY = cy
+        stackOffset.set(key, extraOffset + height + 8)
+        break
+      case 'top':
+        x = cx - width / 2
+        y = target.y - GAP - height - extraOffset
+        anchorX = cx
+        anchorY = target.y
+        stackOffset.set(key, extraOffset + height + 8)
+        break
+      case 'bottom':
+        x = cx - width / 2
+        y = target.y + target.height + GAP + extraOffset
+        anchorX = cx
+        anchorY = target.y + target.height
+        stackOffset.set(key, extraOffset + height + 8)
+        break
+      case 'right':
+      default:
+        x = target.x + target.width + GAP
+        y = cy - height / 2 + extraOffset
+        anchorX = target.x + target.width
+        anchorY = cy
+        stackOffset.set(key, extraOffset + height + 8)
+        break
+    }
+
+    result.push({
+      nodeId: note.nodeId,
+      text: note.text,
+      position: note.position,
+      x,
+      y,
+      width,
+      height,
+      anchorX,
+      anchorY,
+    })
+  }
+
+  return result
+}
+
+function normalizeNegativeBounds(
+  nodes: PositionedNode[],
+  edges: PositionedEdge[],
+  groups: PositionedGroup[],
+  notes: PositionedNodeNote[],
+  padding: number
+): void {
+  if (nodes.length === 0) return
+
+  let minX = Infinity
+  let minY = Infinity
+  for (const n of nodes) {
+    minX = Math.min(minX, n.x)
+    minY = Math.min(minY, n.y)
+  }
+  for (const b of flattenGroupBounds(groups)) {
+    minX = Math.min(minX, b.x)
+    minY = Math.min(minY, b.y)
+  }
+  for (const note of notes) {
+    minX = Math.min(minX, note.x)
+    minY = Math.min(minY, note.y)
+  }
+
+  const shiftX = minX < padding ? padding - minX : 0
+  const shiftY = minY < padding ? padding - minY : 0
+  if (shiftX === 0 && shiftY === 0) return
+
+  for (const n of nodes) {
+    n.x += shiftX
+    n.y += shiftY
+  }
+  const shiftGroups = (gs: PositionedGroup[]) => {
+    for (const g of gs) {
+      g.x += shiftX
+      g.y += shiftY
+      shiftGroups(g.children)
+    }
+  }
+  shiftGroups(groups)
+
+  for (const note of notes) {
+    note.x += shiftX
+    note.y += shiftY
+    note.anchorX += shiftX
+    note.anchorY += shiftY
+  }
+
+  for (const e of edges) {
+    for (const p of e.points) {
+      p.x += shiftX
+      p.y += shiftY
+    }
+    if (e.labelPosition) {
+      e.labelPosition.x += shiftX
+      e.labelPosition.y += shiftY
+    }
   }
 }
 
@@ -598,6 +756,7 @@ function applyNodeOffsets(
  * If negative dx/dy pushes any node left of `padding` or above `padding`,
  * shift the entire graph right/down so nothing is clipped at (0, 0).
  */
+/*
 function normalizeNegativeBounds(
   nodes: PositionedNode[],
   edges: PositionedEdge[],
@@ -645,6 +804,7 @@ function normalizeNegativeBounds(
     }
   }
 }
+*/
 
 function extractNodesAndGroups(
   elkNode: ElkNode,

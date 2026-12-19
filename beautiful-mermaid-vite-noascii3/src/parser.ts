@@ -81,6 +81,7 @@ function parseFlowchart(lines: string[]): MermaidGraph {
     classAssignments: new Map(),
     nodeStyles: new Map(),
     linkStyles: new Map(),
+        notes: [],
   }
 
   // Subgraph stack for nested subgraphs.
@@ -136,6 +137,22 @@ function parseFlowchart(lines: string[]): MermaidGraph {
           }
         }
       }
+      continue
+    }
+
+    // --- Node sticky note: `note right of A: コメント文` ---
+    const noteMatch = line.match(/^note\s+(left of|right of|top of|bottom of|above|below)\s+([\w-]+)\s*:\s*(.+)$/i)
+    if (noteMatch) {
+      const rawPos = noteMatch[1]!.toLowerCase()
+      const nodeId = noteMatch[2]!
+      const text = normalizeBrTags(noteMatch[3]!.trim())
+
+      let position: 'left' | 'right' | 'top' | 'bottom' = 'right'
+      if (rawPos.startsWith('left')) position = 'left'
+      else if (rawPos.startsWith('top') || rawPos === 'above') position = 'top'
+      else if (rawPos.startsWith('bottom') || rawPos === 'below') position = 'bottom'
+
+      graph.notes.push({ nodeId, text, position })
       continue
     }
 
@@ -213,6 +230,7 @@ function parseStateDiagram(lines: string[]): MermaidGraph {
     classAssignments: new Map(),
     nodeStyles: new Map(),
     linkStyles: new Map(),
+        notes: [],
   }
 
   // Track composite state nesting (like subgraphs)

@@ -27,6 +27,26 @@ export interface Sample {
 
 export const test3: Sample[] = [
 
+  {
+    title: 'ノード付箋＆チャート説明文（上部・下部指定）',
+    category: 'Annotation',
+    description: 'note によるノード付箋（点線コネクタ）と、%%{init}%% による説明文の上部/下部配置サンプル',
+    source: `%%{init: {
+  'title': '受注処理ワークフロー',
+  'description': '注文受付から在庫照会・発送手配までの一連の流れを示します。',
+  'descriptionPosition': 'bottom'
+}}%%
+graph TD
+    A[注文受付] --> B{在庫確認}
+    B -->|在庫あり| C[発送手配]
+    B -->|在庫なし| D[キャンセル通知]
+
+    note right of B: 在庫管理APIへ問い合わせ
+    note left of C: 倉庫システムへ自動連携<br>（当日15時締め）
+    note bottom of D: 顧客へメール送信`,
+  },
+
+
 	  {
     title: 'ノードサイズ・相対位置指定（options.nodes）',
     category: 'Layout',

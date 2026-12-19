@@ -14,6 +14,8 @@ export interface MermaidGraph {
   nodeStyles: Map<string, Record<string, string>>
   /** Maps edge indices (or 'default') to inline styles from `linkStyle` directives */
   linkStyles: Map<number | 'default', Record<string, string>>
+  /** Callout notes attached to specific nodes */
+  notes: MermaidNodeNote[]
 }
 
 export type Direction = 'TD' | 'TB' | 'LR' | 'BT' | 'RL'
@@ -22,6 +24,14 @@ export interface MermaidNode {
   id: string
   label: string
   shape: NodeShape
+}
+
+export type NotePlacement = 'left' | 'right' | 'top' | 'bottom'
+
+export interface MermaidNodeNote {
+  nodeId: string
+  text: string
+  position: NotePlacement
 }
 
 export type NodeShape =
@@ -77,6 +87,7 @@ export interface PositionedGraph {
   nodes: PositionedNode[]
   edges: PositionedEdge[]
   groups: PositionedGroup[]
+  notes?: PositionedNodeNote[]
 }
 
 export interface PositionedNode {
@@ -89,6 +100,19 @@ export interface PositionedNode {
   height: number
   /** Inline styles resolved from classDef + explicit `style` statements — override theme defaults */
   inlineStyle?: Record<string, string>
+}
+
+export interface PositionedNodeNote {
+  nodeId: string
+  text: string
+  position: NotePlacement
+  x: number
+  y: number
+  width: number
+  height: number
+  /** Point on the target node's edge where the dotted connector attaches */
+  anchorX: number
+  anchorY: number
 }
 
 export interface PositionedEdge {
@@ -177,4 +201,10 @@ export interface RenderOptions {
   edgeLabelBorder?: boolean
   /** Per-node size and relative offset overrides keyed by node ID */
   nodes?: Record<string, NodeLayoutOverride>
+  /** Optional diagram title displayed in header/footer annotation */
+  title?: string
+  /** Optional diagram description/caption text */
+  description?: string
+  /** Placement of diagram description/title block ('top' | 'bottom'). Default: 'top' */
+  descriptionPosition?: 'top' | 'bottom'
 }

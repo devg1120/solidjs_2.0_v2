@@ -6377,6 +6377,95 @@ import { parseXYChart } from './xychart/parser.ts'
 import { layoutXYChart } from './xychart/layout.ts'
 import { renderXYChartSvg } from './xychart/renderer.ts'
 
+import { normalizeBrTags, renderMultilineText } from './multiline-utils.ts'
+import { measureMultilineText } from './text-metrics.ts'
+import { FONT_SIZES } from './styles.ts'
+
+/**
+ * SVG 全体の上部（top）または下部（bottom）にチャートタイトル・説明文ブロックを追加する。
+ */
+function applyChartCaption(svg: string, options: RenderOptions): string {
+  const title = options.title ? normalizeBrTags(options.title) : ''
+  const desc = options.description ? normalizeBrTags(options.description) : ''
+  if (!title && !desc) return svg
+
+  const pos = options.descriptionPosition ?? 'top'
+  const svgMatch = svg.match(/<svg[^>]*viewBox="0 0 ([\d.]+) ([\d.]+)"[^>]*>/)
+  if (!svgMatch) return svg
+
+  const origW = parseFloat(svgMatch[1]!)
+  const origH = parseFloat(svgMatch[2]!)
+
+  const titleMetrics = title ? measureMultilineText(title, 16, 700) : null
+  const descMetrics = desc ? measureMultilineText(desc, FONT_SIZES.groupHeader, 400) : null
+
+  const textMaxW = Math.max(titleMetrics?.width ?? 0, descMetrics?.width ?? 0)
+  const padX = 24
+  const padY = 14
+  const gapBetween = title && desc ? 6 : 0
+  const captionH = padY * 2 + (titleMetrics?.height ?? 0) + gapBetween + (descMetrics?.height ?? 0)
+
+  const newW = Math.max(origW, Math.ceil(textMaxW + padX * 2))
+  const newH = Math.ceil(origH + captionH)
+  const centerX = newW / 2
+
+  const captionParts: string[] = ['<g class="chart-caption">']
+  let curY = pos === 'top' ? padY : origH + padY
+
+  if (title && titleMetrics) {
+    captionParts.push(
+      '  ' + renderMultilineText(
+        title,
+        centerX,
+        curY + titleMetrics.height / 2,
+        16,
+        `text-anchor="middle" font-size="16" font-weight="700" fill="var(--_text)"`
+      )
+    )
+    curY += titleMetrics.height + gapBetween
+  }
+
+  if (desc && descMetrics) {
+    captionParts.push(
+      '  ' + renderMultilineText(
+        desc,
+        centerX,
+        curY + descMetrics.height / 2,
+        FONT_SIZES.groupHeader,
+        `text-anchor="middle" font-size="${FONT_SIZES.groupHeader}" font-weight="400" fill="var(--_text-sec)"`
+      )
+    )
+  }
+  captionParts.push('</g>')
+  const captionSvg = captionParts.join('\n')
+
+  // <svg> の viewBox, width, height を更新
+  let updated = svg.replace(
+    /(<svg[^>]*?)viewBox="0 0 [\d.]+ [\d.]+"([^>]*?)width="[\d.]+"([^>]*?)height="[\d.]+"/,
+    `$1viewBox="0 0 ${newW} ${newH}"$2width="${newW}"$3height="${newH}"`
+  )
+
+  if (pos === 'top') {
+    // 既存の描画要素を captionH 分だけ下にずらし、上部にキャプションを挿入
+    const shiftX = Math.max(0, (newW - origW) / 2)
+    updated = updated
+      .replace(/(<\/defs>)/, `$1\n${captionSvg}\n<g transform="translate(${shiftX}, ${captionH})">`)
+      .replace(/<\/svg>\s*$/, '</g>\n</svg>')
+  } else {
+    // 下部にキャプションを追加
+    const shiftX = Math.max(0, (newW - origW) / 2)
+    if (shiftX > 0) {
+      updated = updated
+        .replace(/(<\/defs>)/, `$1\n<g transform="translate(${shiftX}, 0)">`)
+        .replace(/<\/svg>\s*$/, `</g>\n${captionSvg}\n</svg>`)
+    } else {
+      updated = updated.replace(/<\/svg>\s*$/, `${captionSvg}\n</svg>`)
+    }
+  }
+
+  return updated
+}
+
 /**
  * Detect the diagram type from the mermaid source text.
  */
@@ -6470,6 +6559,23 @@ function extractInitOptions(text: string): Partial<RenderOptions> {
     } else if (fc.nodes && typeof fc.nodes === 'object') {
       extracted.nodes = fc.nodes as Record<string, NodeLayoutOverride>
     }
+// extractInitOptions 内に追記：
+    if (typeof parsed.title === 'string') {
+      extracted.title = parsed.title
+    } else if (typeof fc.title === 'string') {
+      extracted.title = fc.title
+    }
+    if (typeof parsed.description === 'string') {
+      extracted.description = parsed.description
+    } else if (typeof parsed.caption === 'string') {
+      extracted.description = parsed.caption
+    } else if (typeof fc.description === 'string') {
+      extracted.description = fc.description
+    }
+    const rawPos = (parsed.descriptionPosition ?? fc.descriptionPosition) as string | undefined
+    if (rawPos === 'top' || rawPos === 'bottom') {
+      extracted.descriptionPosition = rawPos
+    }
 
     return extracted
   } catch {
@@ -6504,34 +6610,44 @@ export function renderMermaidSVG(
   const lines = cleanedText.split('\n')
 
 
+  let svg: string
+
   switch (diagramType) {
     case 'sequence': {
       const diagram = parseSequenceDiagram(lines)
       const positioned = layoutSequenceDiagram(diagram, mergedOptions)
-      return renderSequenceSvg(positioned, colors, font, transparent)
+      svg = renderSequenceSvg(positioned, colors, font, transparent)
+      break
     }
     case 'class': {
       const diagram = parseClassDiagram(lines)
       const positioned = layoutClassDiagramSync(diagram, mergedOptions)
-      return renderClassSvg(positioned, colors, font, transparent)
+      svg = renderClassSvg(positioned, colors, font, transparent)
+      break
     }
     case 'er': {
       const diagram = parseErDiagram(lines)
       const positioned = layoutErDiagramSync(diagram, mergedOptions)
-      return renderErSvg(positioned, colors, font, transparent)
+      svg = renderErSvg(positioned, colors, font, transparent)
+      break
     }
     case 'xychart': {
       const chart = parseXYChart(lines)
       const positioned = layoutXYChart(chart, mergedOptions)
-      return renderXYChartSvg(positioned, colors, font, transparent, mergedOptions.interactive ?? false)
+      svg = renderXYChartSvg(positioned, colors, font, transparent, mergedOptions.interactive ?? false)
+      break
     }
     case 'flowchart':
     default: {
       const graph = parseMermaid(text)
       const positioned = layoutGraphSync(graph, mergedOptions)
-      return renderSvg(positioned, colors, font, transparent, mergedOptions.edgeLabelBorder ?? true)
+      svg = renderSvg(positioned, colors, font, transparent, mergedOptions.edgeLabelBorder ?? true)
+      break
     }
   }
+
+  return applyChartCaption(svg, mergedOptions)
+
 }
 
 export async function renderMermaidSVGAsync(
@@ -7031,6 +7147,9 @@ function elkToPositioned(
   // Apply per-node relative position offsets (dx, dy) and adjust connected edges
   applyNodeOffsets(nodes, edges, graph, nodeOverrides)
 
+  fixMisplacedSubgraphEdges(nodes, edges, graph)
+
+
   // Shape-aware edge clipping
   const nodeMap = new Map(nodes.map(n => [n.id, n]))
   for (const edge of edges) {
@@ -7045,10 +7164,13 @@ function elkToPositioned(
     }
   }
 
-  // If negative dx/dy shifted elements past the top/left padding, normalize coordinates
-  normalizeNegativeBounds(nodes, edges, groups, padding)
+  // ▼ 追加：ノード付箋（note）の座標計算
+  const notes = layoutNodeNotes(nodes, graph)
 
-  // Calculate final bounds including all nodes, groups, and edges
+  // If negative dx/dy or left/top notes shifted elements past padding, normalize coordinates
+  normalizeNegativeBounds(nodes, edges, groups, notes, padding)
+
+  // Calculate final bounds including all nodes, groups, notes, and edges
   let width = elkResult.width ?? 800
   let height = elkResult.height ?? 600
   const arrowMargin = ARROW_HEAD.width
@@ -7061,6 +7183,11 @@ function elkToPositioned(
   for (const b of flattenGroupBounds(groups)) {
     width = Math.max(width, b.right + padding)
     height = Math.max(height, b.bottom + padding)
+  }
+
+  for (const note of notes) {
+    width = Math.max(width, note.x + note.width + padding)
+    height = Math.max(height, note.y + note.height + padding)
   }
 
   for (const edge of edges) {
@@ -7080,6 +7207,155 @@ function elkToPositioned(
     nodes,
     edges,
     groups,
+    notes,
+  }
+
+}
+
+
+/**
+ * ノードに対する付箋コメント（note）の座標を算出する。
+ * 同一ノード・同一方向に複数の note が指定された場合は縦にスタックする。
+ */
+function layoutNodeNotes(
+  nodes: PositionedNode[],
+  graph: MermaidGraph
+): PositionedNodeNote[] {
+  if (!graph.notes || graph.notes.length === 0) return []
+
+  const nodeMap = new Map(nodes.map(n => [n.id, n]))
+  const result: PositionedNodeNote[] = []
+  const GAP = 18
+  const PAD_X = 12
+  const PAD_Y = 8
+
+  // 同じノードの同じ向きに複数付箋が付いたときのスタック管理
+  const stackOffset = new Map<string, number>()
+
+  for (const note of graph.notes) {
+    const target = nodeMap.get(note.nodeId)
+    if (!target) continue
+
+    const metrics = measureMultilineText(note.text, FONT_SIZES.edgeLabel, FONT_WEIGHTS.edgeLabel)
+    const width = Math.max(64, Math.ceil(metrics.width + PAD_X * 2))
+    const height = Math.max(28, Math.ceil(metrics.height + PAD_Y * 2))
+
+    const key = `${note.nodeId}:${note.position}`
+    const extraOffset = stackOffset.get(key) ?? 0
+
+    const cx = target.x + target.width / 2
+    const cy = target.y + target.height / 2
+
+    let x = 0
+    let y = 0
+    let anchorX = cx
+    let anchorY = cy
+
+    switch (note.position) {
+      case 'left':
+        x = target.x - GAP - width
+        y = cy - height / 2 + extraOffset
+        anchorX = target.x
+        anchorY = cy
+        stackOffset.set(key, extraOffset + height + 8)
+        break
+      case 'top':
+        x = cx - width / 2
+        y = target.y - GAP - height - extraOffset
+        anchorX = cx
+        anchorY = target.y
+        stackOffset.set(key, extraOffset + height + 8)
+        break
+      case 'bottom':
+        x = cx - width / 2
+        y = target.y + target.height + GAP + extraOffset
+        anchorX = cx
+        anchorY = target.y + target.height
+        stackOffset.set(key, extraOffset + height + 8)
+        break
+      case 'right':
+      default:
+        x = target.x + target.width + GAP
+        y = cy - height / 2 + extraOffset
+        anchorX = target.x + target.width
+        anchorY = cy
+        stackOffset.set(key, extraOffset + height + 8)
+        break
+    }
+
+    result.push({
+      nodeId: note.nodeId,
+      text: note.text,
+      position: note.position,
+      x,
+      y,
+      width,
+      height,
+      anchorX,
+      anchorY,
+    })
+  }
+
+  return result
+}
+
+function normalizeNegativeBounds(
+  nodes: PositionedNode[],
+  edges: PositionedEdge[],
+  groups: PositionedGroup[],
+  notes: PositionedNodeNote[],
+  padding: number
+): void {
+  if (nodes.length === 0) return
+
+  let minX = Infinity
+  let minY = Infinity
+  for (const n of nodes) {
+    minX = Math.min(minX, n.x)
+    minY = Math.min(minY, n.y)
+  }
+  for (const b of flattenGroupBounds(groups)) {
+    minX = Math.min(minX, b.x)
+    minY = Math.min(minY, b.y)
+  }
+  for (const note of notes) {
+    minX = Math.min(minX, note.x)
+    minY = Math.min(minY, note.y)
+  }
+
+  const shiftX = minX < padding ? padding - minX : 0
+  const shiftY = minY < padding ? padding - minY : 0
+  if (shiftX === 0 && shiftY === 0) return
+
+  for (const n of nodes) {
+    n.x += shiftX
+    n.y += shiftY
+  }
+  const shiftGroups = (gs: PositionedGroup[]) => {
+    for (const g of gs) {
+      g.x += shiftX
+      g.y += shiftY
+      shiftGroups(g.children)
+    }
+  }
+  shiftGroups(groups)
+
+  for (const note of notes) {
+    note.x += shiftX
+    note.y += shiftY
+    note.anchorX += shiftX
+    note.anchorY += shiftY
+  }
+
+  for (const e of edges) {
+    for (const p of e.points) {
+      p.x += shiftX
+      p.y += shiftY
+    }
+    if (e.labelPosition) {
+      e.labelPosition.x += shiftX
+      e.labelPosition.y += shiftY
+    }
   }
 }
 
@@ -7474,6 +7750,93 @@ function collectEdgeSegments(
   if (elkNode.children) {
     for (const child of elkNode.children) {
       collectEdgeSegments(child, segments, offsetX + (child.x ?? 0), offsetY + (child.y ?? 0))
+    }
+  }
+}
+
+/**
+ * ネストされたサブグラフ内のエッジ（例: 1st > 2nd 内の C --> D）で、
+ * ELK の座標系ズレによりエッジがノードから離れてしまった場合に、
+ * 実際のノード座標から接続パスを再構築する。
+ */
+function fixMisplacedSubgraphEdges(
+  nodes: PositionedNode[],
+  edges: PositionedEdge[],
+  graph: MermaidGraph
+): void {
+  const nodeMap = new Map(nodes.map(n => [n.id, n]))
+  const nodeToSubgraph = buildNodeToSubgraphMap(graph.subgraphs)
+
+  // サブグラフの direction 設定を引けるマップ
+  const sgDirectionMap = new Map<string, Direction>()
+  const collectDirs = (sgs: MermaidSubgraph[]) => {
+    for (const sg of sgs) {
+      if (sg.direction) sgDirectionMap.set(sg.id, sg.direction)
+      collectDirs(sg.children)
+    }
+  }
+  collectDirs(graph.subgraphs)
+
+  for (const edge of edges) {
+    if (edge.points.length < 2) continue
+    const src = nodeMap.get(edge.source)
+    const tgt = nodeMap.get(edge.target)
+    if (!src || !tgt) continue
+
+    // 始点がソースノードの矩形（±15px）から外れているか判定
+    const p0 = edge.points[0]!
+    const margin = 15
+    const isAttached =
+      p0.x >= src.x - margin &&
+      p0.x <= src.x + src.width + margin &&
+      p0.y >= src.y - margin &&
+      p0.y <= src.y + src.height + margin
+
+    if (isAttached) continue
+
+    // 所属サブグラフの方向（なければグラフ全体の方向）に従って接続点を算出
+    const sgId = nodeToSubgraph.get(edge.source)
+    const dir = (sgId && sgDirectionMap.get(sgId)) || graph.direction
+
+    const srcCx = src.x + src.width / 2
+    const srcCy = src.y + src.height / 2
+    const tgtCx = tgt.x + tgt.width / 2
+    const tgtCy = tgt.y + tgt.height / 2
+
+    if (dir === 'LR' || (dir !== 'RL' && Math.abs(tgtCx - srcCx) >= Math.abs(tgtCy - srcCy))) {
+      const goRight = tgtCx >= srcCx
+      const startX = goRight ? src.x + src.width : src.x
+      const endX = goRight ? tgt.x : tgt.x + tgt.width
+      const midX = (startX + endX) / 2
+      edge.points = Math.abs(srcCy - tgtCy) < 1
+        ? [{ x: startX, y: srcCy }, { x: endX, y: tgtCy }]
+        : [{ x: startX, y: srcCy }, { x: midX, y: srcCy }, { x: midX, y: tgtCy }, { x: endX, y: tgtCy }]
+    } else if (dir === 'RL') {
+      const startX = src.x
+      const endX = tgt.x + tgt.width
+      const midX = (startX + endX) / 2
+      edge.points = Math.abs(srcCy - tgtCy) < 1
+        ? [{ x: startX, y: srcCy }, { x: endX, y: tgtCy }]
+        : [{ x: startX, y: srcCy }, { x: midX, y: srcCy }, { x: midX, y: tgtCy }, { x: endX, y: tgtCy }]
+    } else if (dir === 'BT') {
+      const startY = src.y
+      const endY = tgt.y + tgt.height
+      const midY = (startY + endY) / 2
+      edge.points = Math.abs(srcCx - tgtCx) < 1
+        ? [{ x: srcCx, y: startY }, { x: tgtCx, y: endY }]
+        : [{ x: srcCx, y: startY }, { x: srcCx, y: midY }, { x: tgtCx, y: midY }, { x: tgtCx, y: endY }]
+    } else {
+      // TD / TB
+      const startY = src.y + src.height
+      const endY = tgt.y
+      const midY = (startY + endY) / 2
+      edge.points = Math.abs(srcCx - tgtCx) < 1
+        ? [{ x: srcCx, y: startY }, { x: tgtCx, y: endY }]
+        : [{ x: srcCx, y: startY }, { x: srcCx, y: midY }, { x: tgtCx, y: midY }, { x: tgtCx, y: endY }]
+    }
+
+    if (edge.label) {
+      edge.labelPosition = calculatePathMidpoint(edge.points)
     }
   }
 }
@@ -8217,6 +8580,7 @@ function parseFlowchart(lines: string[]): MermaidGraph {
     classAssignments: new Map(),
     nodeStyles: new Map(),
     linkStyles: new Map(),
+        notes: [],
   }
 
   // Subgraph stack for nested subgraphs.
@@ -8272,6 +8636,22 @@ function parseFlowchart(lines: string[]): MermaidGraph {
           }
         }
       }
+      continue
+    }
+
+    // --- Node sticky note: `note right of A: コメント文` ---
+    const noteMatch = line.match(/^note\s+(left of|right of|top of|bottom of|above|below)\s+([\w-]+)\s*:\s*(.+)$/i)
+    if (noteMatch) {
+      const rawPos = noteMatch[1]!.toLowerCase()
+      const nodeId = noteMatch[2]!
+      const text = normalizeBrTags(noteMatch[3]!.trim())
+
+      let position: 'left' | 'right' | 'top' | 'bottom' = 'right'
+      if (rawPos.startsWith('left')) position = 'left'
+      else if (rawPos.startsWith('top') || rawPos === 'above') position = 'top'
+      else if (rawPos.startsWith('bottom') || rawPos === 'below') position = 'bottom'
+
+      graph.notes.push({ nodeId, text, position })
       continue
     }
 
@@ -8349,6 +8729,7 @@ function parseStateDiagram(lines: string[]): MermaidGraph {
     classAssignments: new Map(),
     nodeStyles: new Map(),
     linkStyles: new Map(),
+        notes: [],
   }
 
   // Track composite state nesting (like subgraphs)
@@ -8714,6 +9095,14 @@ interface ConsumedNode {
   remaining: string
 }
 
+function hasNodeInSubgraphs(subgraphs: MermaidSubgraph[], nodeId: string): boolean {
+  for (const sg of subgraphs) {
+    if (sg.nodeIds.includes(nodeId)) return true
+    if (hasNodeInSubgraphs(sg.children, nodeId)) return true
+  }
+  return false
+}
+
 /**
  * Try to consume a node definition from the start of `text`.
  * If the node has a shape+label (e.g. A[Text]), it's registered in the graph.
@@ -8743,16 +9132,42 @@ function consumeNode(
   // Bare node reference — only register if node doesn't exist yet.
   // If it already exists, do NOT track it in the current subgraph;
   // nodes belong to the subgraph where they're first defined.
+  // Bare node reference
   if (id === null) {
     const bareMatch = text.match(BARE_NODE_REGEX)
     if (bareMatch) {
       id = bareMatch[1]!
       if (!graph.nodes.has(id)) {
         registerNode(graph, subgraphStack, { id, label: id, shape: 'rectangle' })
+      } else if (subgraphStack.length > 0) {
+        // 先行するエッジ（例: 1st 内の A --> C）で親サブグラフに仮登録されていた場合、
+        // 内側のサブグラフ（例: 2nd 内の C --> D）で定義されたときに所属を移す
+        const currentSg = subgraphStack[subgraphStack.length - 1]!
+        const isAlreadyInAnySubgraph =
+          hasNodeInSubgraphs(graph.subgraphs, id) ||
+          subgraphStack.some(sg => sg.nodeIds.includes(id))
+
+        if (!isAlreadyInAnySubgraph) {
+          currentSg.nodeIds.push(id)
+        } else {
+          // 親サブグラフに直接入っていた場合は、より深い現在のサブグラフへ移動
+          for (let s = 0; s < subgraphStack.length - 1; s++) {
+            const parentSg = subgraphStack[s]!
+            if (parentSg.nodeIds.includes(id)) {
+              parentSg.nodeIds = parentSg.nodeIds.filter(nid => nid !== id)
+              if (!currentSg.nodeIds.includes(id)) {
+                currentSg.nodeIds.push(id)
+              }
+              break
+            }
+          }
+        }
       }
       remaining = text.slice(bareMatch[0].length)
     }
   }
+
+ 
 
   if (id === null) return null
 
@@ -8899,9 +9314,78 @@ export function renderSvg(
     parts.push(renderNode(node, font))
   }
 
+  // 4. Nodes (shape + label wrapped in <g class="node">)
+  for (const node of graph.nodes) {
+    parts.push(renderNode(node, font))
+  }
+
+  // 5. Sticky notes attached to nodes (dotted connector + dog-eared note box)
+  for (const note of graph.notes ?? []) {
+    parts.push(renderNodeNote(note))
+  }
+
+
   parts.push('</svg>')
 
   return parts.join('\n')
+}
+
+
+/**
+ * ノード付箋ボックス（角折れドッグイヤー付箋＋点線コネクタ）を描画する。
+ */
+function renderNodeNote(note: PositionedNodeNote): string {
+  const { x, y, width: w, height: h, anchorX, anchorY, position } = note
+  const foldSize = 6
+
+  // 付箋側の接続起点（ノードに最も近い辺の中点）
+  let noteEdgeX = x
+  let noteEdgeY = y + h / 2
+  if (position === 'left') {
+    noteEdgeX = x + w
+    noteEdgeY = y + h / 2
+  } else if (position === 'top') {
+    noteEdgeX = x + w / 2
+    noteEdgeY = y + h
+  } else if (position === 'bottom') {
+    noteEdgeX = x + w / 2
+    noteEdgeY = y
+  }
+
+  // 角折れポリゴン
+  const bodyPoints = [
+    `${x},${y}`,
+    `${x + w - foldSize},${y}`,
+    `${x + w},${y + foldSize}`,
+    `${x + w},${y + h}`,
+    `${x},${y + h}`,
+  ].join(' ')
+
+  const connector =
+    `<line x1="${anchorX}" y1="${anchorY}" x2="${noteEdgeX}" y2="${noteEdgeY}" ` +
+    `stroke="var(--_line)" stroke-width="1" stroke-dasharray="3 3" />` +
+    `<circle cx="${anchorX}" cy="${anchorY}" r="2.2" fill="var(--_line)" />`
+
+  const box =
+    `<polygon points="${bodyPoints}" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="${STROKE_WIDTHS.innerBox}" />` +
+    `<polygon points="${x + w - foldSize},${y} ${x + w},${y + foldSize} ${x + w - foldSize},${y + foldSize}" ` +
+    `fill="var(--_inner-stroke)" stroke="var(--_node-stroke)" stroke-width="${STROKE_WIDTHS.innerBox}" />`
+
+  const label = renderMultilineText(
+    note.text,
+    x + w / 2,
+    y + h / 2,
+    FONT_SIZES.edgeLabel,
+    `text-anchor="middle" font-size="${FONT_SIZES.edgeLabel}" font-weight="${FONT_WEIGHTS.edgeLabel}" fill="var(--_text-sec)"`
+  )
+
+  return (
+    `<g class="node-note" data-node="${escapeAttr(note.nodeId)}" data-position="${position}">\n` +
+    `  ${connector}\n` +
+    `  ${box}\n` +
+    `  ${label}\n` +
+    `</g>`
+  )
 }
 
 // ============================================================================
@@ -9775,17 +10259,42 @@ function renderSamples() {
     if (renderOpts.bg) {
       svgPanel.style.background = renderOpts.bg;
     }
-
+/*
     try {
       svgPanel.innerHTML = renderMermaidSVG(sample.source, renderOpts);
       const svgEl = svgPanel.querySelector('svg');
       if (svgEl) {
-        // 縮小（max-width: 100%）を解除して原寸サイズで表示し、はみ出し時は左端起点でスクロール
         svgEl.style.setProperty('max-width', 'none', 'important');
         svgEl.style.setProperty('max-height', 'none', 'important');
         svgEl.style.setProperty('flex-shrink', '0', 'important');
         svgEl.style.setProperty('margin', 'auto', 'important');
       }
+*/
+    try {
+      svgPanel.innerHTML = renderMermaidSVG(sample.source, renderOpts);
+      const svgEl = svgPanel.querySelector('svg');
+      if (svgEl) {
+        const isXYChart =
+          datasetSelect.value === 'xychart' ||
+          sample.category === 'XY Chart' ||
+          /^\s*xychart/i.test(sample.source);
+
+        if (isXYChart) {
+          // XY Chart はパネル幅にぴったり収めてスクロールなしで全体を見やすく表示
+          svgEl.style.setProperty('width', '100%', 'important');
+          svgEl.style.setProperty('max-width', '100%', 'important');
+          svgEl.style.setProperty('max-height', '360px', 'important');
+          svgEl.style.setProperty('height', 'auto', 'important');
+          svgEl.style.setProperty('margin', 'auto', 'important');
+        } else {
+          // フローチャート等の横長図は文字が潰れないよう原寸サイズ＋左端起点スクロールを維持
+          svgEl.style.setProperty('max-width', 'none', 'important');
+          svgEl.style.setProperty('max-height', 'none', 'important');
+          svgEl.style.setProperty('flex-shrink', '0', 'important');
+          svgEl.style.setProperty('margin', 'auto', 'important');
+        }
+      }
+
     } catch (err) {
       svgPanel.innerHTML = `<pre style="color:#ef4444;font-size:0.8rem;">SVG Error: ${escapeHtml(String(err))}</pre>`;
     }
@@ -11921,6 +12430,8 @@ export interface MermaidGraph {
   nodeStyles: Map<string, Record<string, string>>
   /** Maps edge indices (or 'default') to inline styles from `linkStyle` directives */
   linkStyles: Map<number | 'default', Record<string, string>>
+  /** Callout notes attached to specific nodes */
+  notes: MermaidNodeNote[]
 }
 
 export type Direction = 'TD' | 'TB' | 'LR' | 'BT' | 'RL'
@@ -11929,6 +12440,14 @@ export interface MermaidNode {
   id: string
   label: string
   shape: NodeShape
+}
+
+export type NotePlacement = 'left' | 'right' | 'top' | 'bottom'
+
+export interface MermaidNodeNote {
+  nodeId: string
+  text: string
+  position: NotePlacement
 }
 
 export type NodeShape =
@@ -11984,6 +12503,7 @@ export interface PositionedGraph {
   nodes: PositionedNode[]
   edges: PositionedEdge[]
   groups: PositionedGroup[]
+  notes?: PositionedNodeNote[]
 }
 
 export interface PositionedNode {
@@ -11996,6 +12516,19 @@ export interface PositionedNode {
   height: number
   /** Inline styles resolved from classDef + explicit `style` statements — override theme defaults */
   inlineStyle?: Record<string, string>
+}
+
+export interface PositionedNodeNote {
+  nodeId: string
+  text: string
+  position: NotePlacement
+  x: number
+  y: number
+  width: number
+  height: number
+  /** Point on the target node's edge where the dotted connector attaches */
+  anchorX: number
+  anchorY: number
 }
 
 export interface PositionedEdge {
@@ -12084,6 +12617,12 @@ export interface RenderOptions {
   edgeLabelBorder?: boolean
   /** Per-node size and relative offset overrides keyed by node ID */
   nodes?: Record<string, NodeLayoutOverride>
+  /** Optional diagram title displayed in header/footer annotation */
+  title?: string
+  /** Optional diagram description/caption text */
+  description?: string
+  /** Placement of diagram description/title block ('top' | 'bottom'). Default: 'top' */
+  descriptionPosition?: 'top' | 'bottom'
 }
 
 ```
@@ -13960,6 +14499,26 @@ export interface Sample {
 */
 
 export const test3: Sample[] = [
+
+  {
+    title: 'ノード付箋＆チャート説明文（上部・下部指定）',
+    category: 'Annotation',
+    description: 'note によるノード付箋（点線コネクタ）と、%%{init}%% による説明文の上部/下部配置サンプル',
+    source: `%%{init: {
+  'title': '受注処理ワークフロー',
+  'description': '注文受付から在庫照会・発送手配までの一連の流れを示します。',
+  'descriptionPosition': 'bottom'
+}}%%
+graph TD
+    A[注文受付] --> B{在庫確認}
+    B -->|在庫あり| C[発送手配]
+    B -->|在庫なし| D[キャンセル通知]
+
+    note right of B: 在庫管理APIへ問い合わせ
+    note left of C: 倉庫システムへ自動連携<br>（当日15時締め）
+    note bottom of D: 顧客へメール送信`,
+  },
+
 
 	  {
     title: 'ノードサイズ・相対位置指定（options.nodes）',

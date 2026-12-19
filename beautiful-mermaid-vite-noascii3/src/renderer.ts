@@ -82,9 +82,78 @@ export function renderSvg(
     parts.push(renderNode(node, font))
   }
 
+  // 4. Nodes (shape + label wrapped in <g class="node">)
+  for (const node of graph.nodes) {
+    parts.push(renderNode(node, font))
+  }
+
+  // 5. Sticky notes attached to nodes (dotted connector + dog-eared note box)
+  for (const note of graph.notes ?? []) {
+    parts.push(renderNodeNote(note))
+  }
+
+
   parts.push('</svg>')
 
   return parts.join('\n')
+}
+
+
+/**
+ * ノード付箋ボックス（角折れドッグイヤー付箋＋点線コネクタ）を描画する。
+ */
+function renderNodeNote(note: PositionedNodeNote): string {
+  const { x, y, width: w, height: h, anchorX, anchorY, position } = note
+  const foldSize = 6
+
+  // 付箋側の接続起点（ノードに最も近い辺の中点）
+  let noteEdgeX = x
+  let noteEdgeY = y + h / 2
+  if (position === 'left') {
+    noteEdgeX = x + w
+    noteEdgeY = y + h / 2
+  } else if (position === 'top') {
+    noteEdgeX = x + w / 2
+    noteEdgeY = y + h
+  } else if (position === 'bottom') {
+    noteEdgeX = x + w / 2
+    noteEdgeY = y
+  }
+
+  // 角折れポリゴン
+  const bodyPoints = [
+    `${x},${y}`,
+    `${x + w - foldSize},${y}`,
+    `${x + w},${y + foldSize}`,
+    `${x + w},${y + h}`,
+    `${x},${y + h}`,
+  ].join(' ')
+
+  const connector =
+    `<line x1="${anchorX}" y1="${anchorY}" x2="${noteEdgeX}" y2="${noteEdgeY}" ` +
+    `stroke="var(--_line)" stroke-width="1" stroke-dasharray="3 3" />` +
+    `<circle cx="${anchorX}" cy="${anchorY}" r="2.2" fill="var(--_line)" />`
+
+  const box =
+    `<polygon points="${bodyPoints}" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="${STROKE_WIDTHS.innerBox}" />` +
+    `<polygon points="${x + w - foldSize},${y} ${x + w},${y + foldSize} ${x + w - foldSize},${y + foldSize}" ` +
+    `fill="var(--_inner-stroke)" stroke="var(--_node-stroke)" stroke-width="${STROKE_WIDTHS.innerBox}" />`
+
+  const label = renderMultilineText(
+    note.text,
+    x + w / 2,
+    y + h / 2,
+    FONT_SIZES.edgeLabel,
+    `text-anchor="middle" font-size="${FONT_SIZES.edgeLabel}" font-weight="${FONT_WEIGHTS.edgeLabel}" fill="var(--_text-sec)"`
+  )
+
+  return (
+    `<g class="node-note" data-node="${escapeAttr(note.nodeId)}" data-position="${position}">\n` +
+    `  ${connector}\n` +
+    `  ${box}\n` +
+    `  ${label}\n` +
+    `</g>`
+  )
 }
 
 // ============================================================================
